@@ -6493,7 +6493,7 @@ function ShippingTab({ listings, setListings }) {
 /* ═══════════════════════════════════════════════════════════════
    DASHBOARD — Command 9
 ═══════════════════════════════════════════════════════════════ */
-function GoalCard({ title, period, profit, revenue, profitGoal, setProfit, profitVal, profitPct, revGoal, setRev, revVal, revPct, avgProfit, modeKey }) {
+function GoalCard({ isMonthly, title, period, profit, revenue, profitGoal, setProfit, profitVal, profitPct, revGoal, setRev, revVal, revPct, avgProfit, modeKey }) {
   const [mode, setModeState] = useState(() => {
     try { return localStorage.getItem(modeKey) || "profit"; } catch { return "profit"; }
   });
@@ -6510,49 +6510,56 @@ function GoalCard({ title, period, profit, revenue, profitGoal, setProfit, profi
   const pct       = isProfit ? profitPct  : revPct;
   const secondary = isProfit ? revenue    : profit;
   const secLabel  = isProfit ? "revenue"  : "profit";
-  const barColor  = pct>=100 ? "var(--gn)" : pct>=60 ? "var(--am)" : "var(--ac)";
+  // Where "today" sits in the period (0..1): Monday-start week, or day-of-month
+  const pace = (() => {
+    const n = new Date(), hrs = (n.getHours() + n.getMinutes()/60) / 24;
+    if (isMonthly) { const dim = new Date(n.getFullYear(), n.getMonth()+1, 0).getDate(); return Math.min(1, (n.getDate()-1 + hrs) / dim); }
+    return Math.min(1, (((n.getDay()+6)%7) + hrs) / 7);
+  })();
+  const pacePct = Math.round(pace*100);
+  const hit = goal > 0 && pct >= 100;
+  const onTrack = goal > 0 && (pct >= pacePct*0.9);
+  const status = goal <= 0 ? null : hit ? {t:"Goal hit", c:"var(--gn)", b:"var(--gnl)"} : onTrack ? {t:"On track", c:"var(--gn)", b:"var(--gnl)"} : {t:"Behind pace", c:"var(--am)", b:"var(--aml)"};
+  // Bar + big % follow the same status as the chip: green when on/ahead of pace, red when behind
+  const barColor = (hit || onTrack) ? "var(--gn)" : "var(--ac)";
   return (
-    <div style={{background:"var(--sf)",border:"1px solid var(--bd)",borderRadius:"var(--r2)",padding:"14px 15px",boxShadow:"var(--sh)"}}>
-      {/* Header row with title and mode toggle */}
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:2}}>
-        <div style={{fontSize:10,fontWeight:700,textTransform:"uppercase",letterSpacing:".5px",color:"var(--txm)"}}>{title}</div>
-        {/* Toggle switch */}
-        <div style={{display:"flex",alignItems:"center",gap:5,cursor:"pointer"}} onClick={toggleMode}>
-          <span style={{fontSize:9,color:"var(--txd)",fontWeight:700}}>{isProfit?"PROFIT":"REVENUE"}</span>
-          <div style={{width:30,height:17,borderRadius:9,background:isProfit?"var(--nv)":"var(--gn)",position:"relative",transition:"background .2s",flexShrink:0}}>
-            <div style={{width:13,height:13,borderRadius:"50%",background:"#fff",position:"absolute",top:2,left:isProfit?2:15,transition:"left .2s",boxShadow:"0 1px 3px rgba(0,0,0,.25)"}}/>
+    <div style={{background:"var(--sf)",border:"1px solid var(--bd)",borderRadius:"var(--r2)",padding:"16px 18px",boxShadow:"var(--sh)"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
+        <div style={{fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:".6px",color:"var(--txm)"}}>{title}</div>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          {status && <span style={{fontSize:11,fontWeight:700,padding:"3px 10px",borderRadius:8,color:status.c,background:status.b}}>{status.t}</span>}
+          <div style={{display:"flex",alignItems:"center",gap:5,cursor:"pointer"}} onClick={toggleMode}>
+            <span style={{fontSize:9,color:"var(--txd)",fontWeight:700}}>{isProfit?"PROFIT":"REVENUE"}</span>
+            <div style={{width:30,height:17,borderRadius:9,background:isProfit?"var(--nv)":"var(--gn)",position:"relative",transition:"background .2s",flexShrink:0}}>
+              <div style={{width:13,height:13,borderRadius:"50%",background:"#fff",position:"absolute",top:2,left:isProfit?2:15,transition:"left .2s",boxShadow:"0 1px 3px rgba(0,0,0,.25)"}}/>
+            </div>
           </div>
         </div>
       </div>
-      <div style={{fontSize:11,color:"var(--txd)",marginBottom:9}}>{period}</div>
-      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
-        <span style={{fontSize:11,color:"var(--txm)"}}>Target: £</span>
+      <div style={{fontSize:46,fontWeight:800,lineHeight:1,margin:"8px 0 4px",color:goal>0?barColor:"var(--txd)",letterSpacing:"-1px"}}>{goal>0 ? `${pct}%` : "—"}</div>
+      <div style={{display:"flex",alignItems:"center",flexWrap:"wrap",gap:6,fontSize:13,color:"var(--txm)"}}>
+        <span style={{fontWeight:700,color:"var(--tx)"}}>{fmt(actual)}</span>
+        <span>of £</span>
         <input
           type="text" inputMode="decimal" value={val}
           onChange={e => { const v=e.target.value; if(/^\d*\.?\d*$/.test(v)) setGoal(v); }}
-          placeholder="0"
-          style={{width:80,background:"var(--sf2)",border:"1px solid var(--bdd)",borderRadius:"var(--r)",padding:"4px 8px",fontFamily:"Arial,sans-serif",fontSize:13,fontWeight:700,outline:"none",color:"var(--tx)"}}
+          placeholder="Set target"
+          style={{width:84,background:"var(--sf2)",border:"1px solid var(--bdd)",borderRadius:"var(--r)",padding:"3px 8px",fontFamily:"Arial,sans-serif",fontSize:13,fontWeight:700,outline:"none",color:"var(--tx)"}}
         />
-        {goal > 0 && (
-          <span style={{fontSize:12,fontWeight:700,color:barColor}}>{pct}%</span>
-        )}
+        <span style={{color:"var(--txd)"}}>{isProfit?"profit":"revenue"} · {period}</span>
       </div>
-      <div style={{height:7,background:"var(--sf2)",borderRadius:4,overflow:"hidden",marginBottom:5}}>
-        <div style={{height:"100%",borderRadius:4,width:`${pct}%`,background:barColor,transition:"width .5s ease"}} />
+      <div style={{height:16,background:"var(--sf2)",borderRadius:8,position:"relative",margin:"14px 0 8px"}}>
+        <div style={{height:"100%",borderRadius:8,width:`${pct}%`,background:barColor,transition:"width .5s ease"}} />
+        {goal > 0 && !hit && <div title={`Today: ${pacePct}% of the way through`} style={{position:"absolute",left:`${pacePct}%`,top:-3,bottom:-3,width:2,background:"var(--tx)",borderRadius:1}} />}
       </div>
-      <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:"var(--txm)"}}>
-        <span style={{fontWeight:700,color:"var(--gn)"}}>{fmt(actual)} {isProfit?"made":"revenue"}</span>
-        {goal > 0 && <span>{pct<100 ? `${fmt(goal-actual)} to go` : "🎉 Goal hit!"}</span>}
+      <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:"var(--txm)",gap:8}}>
+        <span>
+          {goal > 0 ? (pct<100 ? `${fmt(goal-actual)} to go` : "🎉 Goal hit!") : "Set a target to track progress"}
+          {isProfit && goal>0 && pct<100 && avgProfit>0 && ` · ~${Math.ceil((goal-actual)/avgProfit)} sales`}
+        </span>
+        {goal > 0 && !hit && <span style={{color:"var(--txd)"}}>Today: {pacePct}%</span>}
       </div>
-      {/* Secondary metric */}
-      <div style={{fontSize:10,color:"var(--txd)",marginTop:5}}>
-        {fmt(secondary)} {secLabel} this period
-      </div>
-      {isProfit && goal>0 && pct<100 && avgProfit>0 && (
-        <div style={{fontSize:10,color:"var(--txd)",marginTop:1}}>
-          ≈ {Math.ceil((goal-actual)/avgProfit)} more sales at avg {fmt(avgProfit)}
-        </div>
-      )}
+      <div style={{fontSize:10,color:"var(--txd)",marginTop:6}}>{fmt(secondary)} {secLabel} this period</div>
     </div>
   );
 }
@@ -6850,7 +6857,7 @@ function Dashboard({ listings, stockData, weeklyGoal: wgProp, setWeeklyGoal, mon
           avgProfit={avgProfit} modeKey="weeklyGoalMode"
         />
         <GoalCard
-          title="Monthly Goal"
+          title="Monthly Goal" isMonthly
           period={NOW.toLocaleDateString("en-GB",{month:"long",year:"numeric"})}
           profit={moProfit} revenue={moRevenue}
           profitGoal={mg} setProfit={setMonthlyGoal} profitVal={monthlyGoal} profitPct={mPct}
