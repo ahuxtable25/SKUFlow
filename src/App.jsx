@@ -8853,7 +8853,86 @@ function STabNotifications({ as, setAS }) {
     { key:"notifSundayBackup", label:"Sunday backup",        sub:"Weekly auto-save reminder" },
   ];
 
+  /* ── This device: status + enable + test ── */
+  const [dev, setDev]   = useState(null);   // { perm, optedIn, subId, extId }
+  const [msg, setMsg]   = useState(null);   // { ok, text }
+  const [busy, setBusy] = useState(false);
+  const isIOS = typeof navigator !== "undefined" && /iPad|iPhone|iPod/.test(navigator.userAgent);
+  const isStandalone = typeof window !== "undefined" && (window.navigator.standalone === true || window.matchMedia?.("(display-mode: standalone)").matches);
+
+  const readDevice = () => {
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push(async function(OneSignal) {
+      try {
+        setDev({
+          perm:    OneSignal.Notifications.permission,
+          optedIn: OneSignal.User.PushSubscription.optedIn,
+          subId:   OneSignal.User.PushSubscription.id || null,
+          extId:   OneSignal.User.externalId || null,
+        });
+      } catch (e) { setDev({ error: String(e) }); }
+    });
+  };
+  useEffect(() => { readDevice(); }, []);
+
+  const enableHere = () => {
+    setMsg(null);
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push(async function(OneSignal) {
+      try {
+        await OneSignal.Notifications.requestPermission();
+        await OneSignal.User.PushSubscription.optIn();
+        if (CURRENT_WORKSPACE_ID) await OneSignal.login(String(CURRENT_WORKSPACE_ID));
+      } catch (e) { setMsg({ ok:false, text:"Couldn't enable: " + e }); }
+      setTimeout(readDevice, 800);
+    });
+  };
+
+  const sendTest = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      if (!CURRENT_WORKSPACE_ID) throw new Error("No workspace signed in");
+      const r = await fetch("/api/push", {
+        method:"POST", headers:{ "Content-Type":"application/json" },
+        body: JSON.stringify({ title:"SKUFlow", message:"✅ Test notification — push is working", workspaceId: CURRENT_WORKSPACE_ID }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) setMsg({ ok:false, text:"Server error: " + (typeof d.error === "string" ? d.error : JSON.stringify(d.error || r.status)) });
+      else if (!d.recipients) setMsg({ ok:false, text:"Sent, but no device is subscribed to this workspace. Tap “Enable on this device” below, then try again." });
+      else setMsg({ ok:true, text:`Sent to ${d.recipients} device${d.recipients!==1?"s":""}. It should arrive in a few seconds.` });
+    } catch (e) { setMsg({ ok:false, text:"Test failed: " + e.message }); }
+    setBusy(false);
+  };
+
+  const ok = dev && !dev.error && dev.perm && dev.optedIn && dev.extId;
+  const statusLine = !dev ? "Checking…"
+    : dev.error ? "Notifications unavailable: " + dev.error
+    : !dev.perm ? "Permission not granted on this device"
+    : !dev.optedIn ? "Permission granted but not subscribed"
+    : !dev.extId ? "Subscribed, but not linked to your workspace yet"
+    : "Enabled on this device";
+
   return (
+    <>
+    <SCard icon={<IcoBell/>} title="This device" sub="Check that this phone or browser can receive pushes">
+      <div className="s-row" style={{borderBottom:"none",paddingBottom:0,flexWrap:"wrap",gap:10}}>
+        <div>
+          <div className="s-row-label" style={{color: ok ? "var(--gn)" : "var(--ac)"}}>{ok ? "✓ " : "● "}{statusLine}</div>
+          {isIOS && !isStandalone && (
+            <div className="s-row-sub" style={{color:"#7a4e0e",marginTop:4}}>
+              On iPhone, notifications only work when SKUFlow is opened from the Home Screen: Share → Add to Home Screen, then open it from there.
+            </div>
+          )}
+        </div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          {!ok && <button className="btn btn-o btn-sm" onClick={enableHere}>Enable on this device</button>}
+          <button className="btn btn-p btn-sm" onClick={sendTest} disabled={busy}>{busy ? "Sending…" : "Send test notification"}</button>
+        </div>
+      </div>
+      {msg && (
+        <div style={{marginTop:10,fontSize:12,fontWeight:700,color: msg.ok ? "var(--gn)" : "var(--ac)"}}>{msg.text}</div>
+      )}
+    </SCard>
     <SCard icon={<IcoBell/>} title="Push Notifications" sub="Delivered to your device via browser">
       {rows.map((r,i) => (
         <div key={r.key} className="s-row" style={i===rows.length-1?{borderBottom:"none",paddingBottom:0}:{}}>
@@ -8865,6 +8944,7 @@ function STabNotifications({ as, setAS }) {
         </div>
       ))}
     </SCard>
+    </>
   );
 }
 
