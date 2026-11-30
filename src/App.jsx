@@ -6234,6 +6234,165 @@ function QuickMarkSold({ listings, setListings, customPlatforms, liveData }) {
 }
 
 /* ═══════════════════════════════════════════════════════════════
+   SOLD HISTORY — every sold item, newest first (Mark as Sold → "Sold History")
+═══════════════════════════════════════════════════════════════ */
+const SOLD_HIST_COLS = [
+  {id:"daySold",   label:"Date Sold",  visible:true },
+  {id:"sku",       label:"SKU",        visible:true },
+  {id:"name",      label:"Item",       visible:true },
+  {id:"brand",     label:"Brand",      visible:false},
+  {id:"size",      label:"Size",       visible:false},
+  {id:"platform",  label:"Sold On",    visible:true },
+  {id:"price",     label:"Cost",       visible:false},
+  {id:"soldPrice", label:"Sold £",     visible:true },
+  {id:"profit",    label:"Profit",     visible:true },
+  {id:"days",      label:"Days to Sell",visible:false},
+  {id:"shipStatus",label:"Shipping",   visible:false},
+];
+const SOLD_RANGES = [["7","Last 7 days"],["30","Last 30 days"],["90","Last 90 days"],["365","Last 12 months"]];
+
+function SoldHistoryTab({ listings }) {
+  const [cols,     setCols]     = useState(SOLD_HIST_COLS);
+  const [showCP,   setShowCP]   = useState(false);
+  const [search,   setSearch]   = useState("");
+  const [platSel,  setPlatSel]  = useState("All");
+  const [range,    setRange]    = useState("all");
+  const [showAll,  setShowAll]  = useState(false);
+  const SHOW_LIMIT = 200;
+
+  const sold = useMemo(() => listings
+    .filter(l => l.sold)
+    .map(l => ({ ...l, shipStatus: l.pendingReturn ? "Return pending" : l.shipped ? "Shipped" : "To ship" }))
+    .sort((a,b) => String(b.daySold||"").localeCompare(String(a.daySold||""))),
+  [listings]);
+
+  const families = useMemo(() =>
+    [...new Set(sold.map(l => getPlatFamily(l.platform||"")).filter(Boolean))].sort(),
+  [sold]);
+
+  const base = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    let cutoff = null;
+    if (range !== "all") { const d = new Date(); d.setDate(d.getDate() - parseInt(range)); cutoff = localDateStr(d); }
+    return sold.filter(l => {
+      if (platSel !== "All" && getPlatFamily(l.platform||"") !== platSel) return false;
+      if (cutoff && !(l.daySold && l.daySold >= cutoff)) return false;
+      if (q && ![l.sku,l.name,l.brand,l.colour,l.size,l.platform].some(v => String(v||"").toLowerCase().includes(q))) return false;
+      return true;
+    });
+  }, [sold, search, platSel, range]);
+
+  const f = useTableFilters(base, cols);
+  const visCols = cols.filter(c => c.visible);
+  const rows = showAll ? f.filtered : f.filtered.slice(0, SHOW_LIMIT);
+  const totRev    = f.filtered.reduce((a,l) => a + (l.soldPrice||0), 0);
+  const totProfit = f.filtered.reduce((a,l) => a + (l.profit||0), 0);
+
+  const renderCell = (id, l) => {
+    if (id==="daySold")    return <span style={{whiteSpace:"nowrap"}}>{l.daySold||"—"}</span>;
+    if (id==="sku")        return <span className="sku">{l.sku}</span>;
+    if (id==="name")       return <span style={{fontWeight:600}}>{l.name || [l.brand, l.colour, l.size].filter(Boolean).join(" · ") || "—"}</span>;
+    if (id==="platform")   return l.platform ? <span className="badge b-b">{l.platform}</span> : <span style={{color:"var(--txd)"}}>—</span>;
+    if (id==="price")      return fmt(l.price);
+    if (id==="soldPrice")  return <span style={{fontWeight:700,color:"var(--gn)"}}>{fmt(l.soldPrice)}</span>;
+    if (id==="profit")     return l.profit!=null ? <span style={{fontWeight:700,color:l.profit<0?"var(--ac)":"var(--txm)"}}>{fmt(l.profit)}</span> : "—";
+    if (id==="days")       return l.days!=null ? `${l.days}d` : "—";
+    return l[id] || <span style={{color:"var(--txd)"}}>—</span>;
+  };
+
+  if (!sold.length) {
+    return (
+      <div className="tw">
+        <EmptyState icon={<IcoSold/>} title="No sales yet"
+          sub="Items you mark as sold will be listed here, newest first." />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="filter-bar" style={{paddingBottom:8}}>
+        <div className="st">Sold History<span className="ss">{f.filtered.length} sale{f.filtered.length!==1?"s":""}</span></div>
+        <div style={{flex:1}}/>
+        <div className="sw">
+          <span className="si">⌕</span>
+          <input className="fi" placeholder="Search SKU, item, brand…" value={search} onChange={e=>setSearch(e.target.value)} />
+        </div>
+        <select className="fs" value={platSel} onChange={e=>setPlatSel(e.target.value)}>
+          <option value="All">All platforms</option>
+          {families.map(p => <option key={p} value={p}>{p}</option>)}
+        </select>
+        <select className="fs" value={range} onChange={e=>setRange(e.target.value)}>
+          <option value="all">All time</option>
+          {SOLD_RANGES.map(([v,l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <div style={{position:"relative"}}>
+          <button className="btn btn-o btn-sm" ref={f.btnRef} onClick={()=>f.setShowPanel(v=>!v)}>
+            ⚡ Filters {f.activeFilters.length>0 && <span style={{background:"var(--ac)",color:"#fff",borderRadius:10,padding:"0 5px",fontSize:9,marginLeft:3}}>{f.activeFilters.length}</span>}
+          </button>
+          {f.showPanel && (
+            <FilterPanel colDefs={cols} rows={base}
+              filters={f.filters} setFilter={f.setFilter}
+              clearAll={f.clearAll} onClose={()=>f.setShowPanel(false)} />
+          )}
+        </div>
+        <div style={{position:"relative"}}>
+          <button className="btn btn-o btn-sm" onClick={()=>setShowCP(v=>!v)}>⚙ Columns</button>
+          {showCP && <ColPanel cols={cols} setCols={setCols} onClose={()=>setShowCP(false)} />}
+        </div>
+        <ExportMenu options={[
+          { label:"Download CSV",  onClick:()=>exportToCSV(f.filtered, cols, "sold_history") },
+          { label:"Download XLSX", onClick:()=>exportToXLSX(f.filtered, cols, "sold_history") },
+          { label:"Download PDF",  onClick:()=>exportToPDF(f.filtered, cols, "sold_history") },
+        ]} />
+      </div>
+      <FilterChips colDefs={cols} activeFilters={f.activeFilters} clearFilter={f.clearFilter} clearAll={f.clearAll} />
+
+      <div style={{display:"flex",gap:18,flexWrap:"wrap",fontSize:12,color:"var(--txm)",margin:"2px 0 10px"}}>
+        <span>Revenue <strong style={{color:"var(--gn)"}}>{fmt(totRev)}</strong></span>
+        <span>Profit <strong style={{color:totProfit<0?"var(--ac)":"var(--tx)"}}>{fmt(totProfit)}</strong></span>
+      </div>
+
+      <div className="tw"><div className="ts">
+        <table className="tbl">
+          <thead><tr>{visCols.map(c => <th key={c.id} className="no-sort" style={{whiteSpace:"nowrap"}}>{c.label}</th>)}</tr></thead>
+          <tbody>
+            {rows.length===0
+              ? <tr><td colSpan={visCols.length} style={{textAlign:"center",padding:22,color:"var(--txd)"}}>No sales match these filters.</td></tr>
+              : rows.map(l => <tr key={l.sku}>{visCols.map(c => <td key={c.id}>{renderCell(c.id,l)}</td>)}</tr>)}
+          </tbody>
+        </table>
+      </div></div>
+      {!showAll && f.filtered.length > SHOW_LIMIT && (
+        <div style={{textAlign:"center",marginTop:10}}>
+          <button className="btn btn-o btn-sm" onClick={()=>setShowAll(true)}>Show all {f.filtered.length} sales</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* Mark as Sold page — the quick-sell form plus the sold history */
+function MarkSoldPage(props) {
+  const [tab, setTab] = useState("mark");
+  return (
+    <div>
+      <div style={{display:"flex",gap:6,marginBottom:14}}>
+        {[{id:"mark", label:"Mark as Sold"}, {id:"history", label:"Sold History"}].map(t => (
+          <button key={t.id} onClick={()=>setTab(t.id)} style={{
+            padding:"7px 14px",fontSize:12,fontWeight:700,cursor:"pointer",borderRadius:"var(--r)",
+            border:`1.5px solid ${tab===t.id?"var(--ac)":"var(--bd)"}`,
+            background:tab===t.id?"var(--acl)":"var(--sf2)",
+            color:tab===t.id?"var(--ac)":"var(--txm)",
+          }}>{t.label}</button>
+        ))}
+      </div>
+      {tab==="mark" ? <QuickMarkSold {...props} /> : <SoldHistoryTab listings={props.listings} />}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════
    SHIPPING TAB — Command 8
 ═══════════════════════════════════════════════════════════════ */
 const SHIPPING_COLS = [
@@ -11059,7 +11218,7 @@ export default function App() {
             {view==="listingdata" && <ListingDataTab listings={listings} liveData={liveData} />}
             {view==="marklisted"  && <MarkAsListed listings={listings} setListings={setListings} customPlatforms={customPlatforms} liveData={liveData} />}
             {view==="drafter"     && <ListingDrafter listings={listings} setListings={setListings} liveData={liveData} tier={workspace.tier} onOpenSettings={()=>setView("settings")} />}
-            {view==="marksold"    && <QuickMarkSold listings={listings} setListings={setListings} customPlatforms={customPlatforms} liveData={liveData} />}
+            {view==="marksold"    && <MarkSoldPage listings={listings} setListings={setListings} customPlatforms={customPlatforms} liveData={liveData} />}
             {view==="shipping"    && <ShippingTab listings={listings} setListings={setListings} />}
             {view==="livedata"    && <LiveData listings={listings} stockData={stockData} liveData={liveData} setLiveData={setLiveData} customPlatforms={customPlatforms} />}
             {view==="calculator"  && <PriceCalculator listings={listings} />}
