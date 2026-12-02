@@ -636,14 +636,41 @@ const CSS = `
   --shadow-md:     0 4px 12px rgba(0,0,0,.08);
 }
 [data-theme="night"] {
+  /* Surfaces — most of the UI reads --sf / --bg / --sf2 / --sf3, so every
+     one of them has to flip, not just the --card-bg / --main-bg pair */
+  --bg:       #0E1015;
   --main-bg:  #0E1015;
   --card-bg:  #16181D;
+  --sf:       #16181D;
   --sf2:      #1E2028;
+  --sf3:      #2A2D35;
   --bd:       #2A2D35;
+  --bdd:      #3A3E49;
   --tx:       #F9FAFB;
   --txm:      #9CA3AF;
   --txd:      #6B7280;
   --txs:      #374151;
+  /* Accents — lighter text colours, translucent tint backgrounds */
+  --ac:       #F0566A;
+  --acl:      rgba(240,86,106,.16);
+  --ach:      #F47083;
+  --ac2:      rgba(240,86,106,.35);
+  --gn:       #4ADE80;
+  --gnl:      rgba(74,222,128,.14);
+  --am:       #FBBF24;
+  --aml:      rgba(251,191,36,.14);
+  --nv:       #6A82C4;
+  --nvl:      rgba(106,130,196,.18);
+  --bl:       #60A5FA;
+  --bll:      rgba(96,165,250,.16);
+  --rd:       #F87171;
+  --rdl:      rgba(248,113,113,.14);
+  --sh:       0 1px 3px rgba(0,0,0,.5);
+  --shm:      0 4px 24px rgba(0,0,0,.55);
+  --shl:      0 8px 40px rgba(0,0,0,.65);
+  --shadow:   0 1px 3px rgba(0,0,0,.5);
+  --shadow-md:0 4px 12px rgba(0,0,0,.5);
+  color-scheme: dark;
 }
 [data-theme="classic"] {
   /* White sidebar, navy header strip, warm cream content, red accent */
@@ -831,8 +858,8 @@ nav::-webkit-scrollbar-thumb{background:var(--bd);border-radius:2px}
 
 /* Movement tags */
 .mt{display:inline-block;padding:2px 8px;font-size:9.5px;font-weight:900;border-radius:3px;text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
-.mt-f{background:#daeee2;color:#155c2a}.mt-m{background:var(--aml);color:#7a4e0e}
-.mt-s{background:var(--acl);color:var(--ac)}.mt-u{background:var(--sf2);color:var(--txd)}.mt-d{background:#f0e4e6;color:#7a1020}.mt-n{background:#e8eeff;color:#2a4a9a}
+.mt-f{background:#daeee2;color:#155c2a}.mt-m{background:var(--aml);color:var(--am)}
+.mt-s{background:var(--acl);color:var(--ac)}.mt-u{background:var(--sf2);color:var(--txd)}.mt-d{background:var(--acl);color:var(--ac)}.mt-n{background:var(--nvl);color:var(--nv)}
 
 /* KPI cards */
 .kg{display:grid;gap:10px;margin-bottom:16px}
@@ -871,8 +898,9 @@ nav::-webkit-scrollbar-thumb{background:var(--bd);border-radius:2px}
 .zoom-preset.active{background:var(--acl);color:var(--ac);border-color:var(--ac)}
 .tbl-zoom-wrap{transform-origin:top left;will-change:transform}
 .tbl tr:last-child td{border-bottom:none}
-.tbl tr.clickable:hover td{background:#faf9f6;cursor:pointer}
+.tbl tr.clickable:hover td{background:var(--sf2);cursor:pointer}
 .tbl tr.sold-r td{background:#f0faf4;color:var(--txm)}.tbl tr.listed-r td{background:#fff8f0}.tbl tr.return-r td{background:#fdf0f0}.tbl tr.dim td{opacity:.55}.tbl tr.sel td{background:#fdf4f5}
+[data-theme="night"] .tbl tr.sold-r td{background:rgba(74,222,128,.08)}[data-theme="night"] .tbl tr.listed-r td{background:rgba(251,191,36,.07)}[data-theme="night"] .tbl tr.return-r td{background:rgba(248,113,113,.1)}[data-theme="night"] .tbl tr.sel td{background:rgba(240,86,106,.12)}
 
 /* Forms */
 .fr{margin-bottom:11px}.fr2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.fr3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
@@ -1394,7 +1422,7 @@ function FilterBtn({ col, allData, activeFilters, onToggle, onClear }) {
           onClick={e => e.stopPropagation()}
           style={{
             position: "fixed", top: pos.top, left: pos.left,
-            background: "#fff", border: "1px solid var(--bd)",
+            background: "var(--sf)", border: "1px solid var(--bd)",
             borderRadius: "var(--r2)", boxShadow: "var(--shm)",
             zIndex: 600, padding: 10, minWidth: 185, maxHeight: 300, overflowY: "auto",
           }}
@@ -1671,11 +1699,11 @@ function EditStockDrawer({ stock, derived, onSave, onDelete, onClose, onAddListi
             </div>
           );
           return (
-            <div style={{margin:"0 18px 14px",padding:"12px 14px",background:"#fff8f0",border:"1px solid #f0c040",borderRadius:"var(--r)"}}>
-              <div style={{fontSize:11,fontWeight:700,color:"#7a4e0e",marginBottom:6}}>
+            <div style={{margin:"0 18px 14px",padding:"12px 14px",background:"var(--aml)",border:"1px solid #f0c040",borderRadius:"var(--r)"}}>
+              <div style={{fontSize:11,fontWeight:700,color:"var(--am)",marginBottom:6}}>
                 📦 Auto-Import to Listings
               </div>
-              <div style={{fontSize:11,color:"#7a4e0e",marginBottom:10,lineHeight:1.5}}>
+              <div style={{fontSize:11,color:"var(--am)",marginBottom:10,lineHeight:1.5}}>
                 <strong>{toCreate}</strong> items from this bundle have no listing entry yet.
                 Auto-import will create <strong>{toCreate}</strong> listing stubs
                 with cost price, bundle name and SKUs pre-filled. You add colour/size/description after.
@@ -2637,9 +2665,9 @@ function EditListingDrawer({ listing, stockData, onSave, onDelete, onClose, live
 
           {/* Process Return — shows when item is sold */}
           {form.sold && !form.pendingReturn && (
-            <div style={{marginTop:14,padding:"12px 13px",background:"#fff8f0",border:"1px solid #f0c040",borderRadius:"var(--r)"}}>
-              <div style={{fontSize:11,fontWeight:700,color:"#7a4e0e",marginBottom:6}}>📦 Process a Return</div>
-              <div style={{fontSize:11,color:"#7a4e0e",marginBottom:8,lineHeight:1.5}}>
+            <div style={{marginTop:14,padding:"12px 13px",background:"var(--aml)",border:"1px solid #f0c040",borderRadius:"var(--r)"}}>
+              <div style={{fontSize:11,fontWeight:700,color:"var(--am)",marginBottom:6}}>📦 Process a Return</div>
+              <div style={{fontSize:11,color:"var(--am)",marginBottom:8,lineHeight:1.5}}>
                 Buyer sending it back? Raise a return to track it in Shipping while it's in transit.
               </div>
               <div className="fr">
@@ -4205,7 +4233,7 @@ function MovementTracker({ listings }) {
       <div style={{marginTop:8,padding:"8px 12px",background:"var(--sf2)",border:"1px solid var(--bd)",borderRadius:"var(--r)",fontSize:11,color:"var(--txm)"}}>
         <strong style={{color:"var(--tx)"}}>Tag rules:</strong>&nbsp;
         <span style={{color:"#155c2a",fontWeight:700}}>FAST</span> = 60%+ in 7d or 80%+ in 14d &nbsp;·&nbsp;
-        <span style={{color:"#7a4e0e",fontWeight:700}}>MEDIUM</span> = 50%+ in 14d &nbsp;·&nbsp;
+        <span style={{color:"var(--am)",fontWeight:700}}>MEDIUM</span> = 50%+ in 14d &nbsp;·&nbsp;
         <span style={{color:"var(--ac)",fontWeight:700}}>SLOW</span> = &lt;50% by 30d &nbsp;·&nbsp;
         <span style={{color:"#7a1020",fontWeight:700}}>DEAD</span> = sold some but none within 42d &nbsp;·&nbsp;
         <span style={{color:"#2a4a9a",fontWeight:700}}>NEW</span> = 1–2 sold with unsold items remaining — too early to classify &nbsp;·&nbsp;
@@ -4825,7 +4853,7 @@ function ListingRecap({ listings, platFilt, setPlatFilt }) {
             borderBottom:i<filtered.length-1?"1px solid var(--bd)":"none",
           }}>
             <span style={{fontSize:10,fontWeight:700,color:"#1a5276",
-              background:"#e8eeff",borderRadius:4,padding:"2px 6px",flexShrink:0}}>
+              background:"var(--nvl)",borderRadius:4,padding:"2px 6px",flexShrink:0}}>
               {it.sku}
             </span>
             <div style={{flex:1,minWidth:0}}>
@@ -6142,8 +6170,8 @@ function QuickMarkSold({ listings, setListings, customPlatforms, liveData }) {
               </div>
               {/* Delist reminder */}
               {item?.platforms?.length > 1 && (
-                <div style={{background:"#fff8f0",border:"1px solid #f0c040",borderTop:"none",padding:"10px 11px"}}>
-                  <div style={{fontSize:11,fontWeight:700,color:"#7a4e0e",marginBottom:6}}>
+                <div style={{background:"var(--aml)",border:"1px solid #f0c040",borderTop:"none",padding:"10px 11px"}}>
+                  <div style={{fontSize:11,fontWeight:700,color:"var(--am)",marginBottom:6}}>
                     📋 Remember to delist from:
                   </div>
                   <div style={{display:"flex",flexWrap:"wrap",gap:5}}>
@@ -6172,7 +6200,7 @@ function QuickMarkSold({ listings, setListings, customPlatforms, liveData }) {
                 </div>
               )}
               {item?.platforms?.length <= 1 && item?.platform && item.platform !== platSel && (
-                <div style={{background:"#fff8f0",border:"1px solid #f0c040",borderTop:"none",padding:"8px 11px",fontSize:11,color:"#7a4e0e",fontWeight:700}}>
+                <div style={{background:"var(--aml)",border:"1px solid #f0c040",borderTop:"none",padding:"8px 11px",fontSize:11,color:"var(--am)",fontWeight:700}}>
                   📋 Remember to delist from: {item.platform}
                 </div>
               )}
@@ -6226,11 +6254,198 @@ function QuickMarkSold({ listings, setListings, customPlatforms, liveData }) {
             fontSize:12,color:"var(--gn)",display:"flex",justifyContent:"space-between"}}>
             <span>✓ <strong>{h.sku}</strong> — {h.name} sold for <strong>{h.price}</strong> on {h.plat}</span>
             {h.delistFrom?.length > 0 && (
-              <span style={{fontSize:10,color:"#7a4e0e",marginLeft:8}}>delist from: {h.delistFrom.join(", ")}</span>
+              <span style={{fontSize:10,color:"var(--am)",marginLeft:8}}>delist from: {h.delistFrom.join(", ")}</span>
             )}
             <span style={{fontSize:11,opacity:.6,flexShrink:0,marginLeft:10}}>{h.time}</span>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   BULK MARK AS SOLD — paste SKUs (optionally with a sold price), set the
+   platform once, adjust any row, confirm every item in one go
+═══════════════════════════════════════════════════════════════ */
+function BulkMarkSold({ listings, setListings, customPlatforms, liveData }) {
+  const _as        = getAS(liveData);
+  const _hidden    = _as.hiddenSoldPlats || [];
+  const _platforms = (customPlatforms || DEFAULT_PLATFORMS).filter(p => !_hidden.includes(p));
+
+  const [input,    setInput]    = useState("");
+  const [defPlat,  setDefPlat]  = useState(null);
+  const [soldDate, setSoldDate] = useState(getToday());
+  const [rows,     setRows]     = useState([]);   // [{sku,item,price,plat}]
+  const [done,     setDone]     = useState(null); // {count, delist:[{sku,from:[...]}]}
+
+  const parse = () => {
+    const seen = new Set();
+    const parsed = [];
+    input.split("\n").map(l => l.trim()).filter(Boolean).forEach(line => {
+      const m = line.match(/^([^\s,;\t]+)[\s,;\t]*£?\s*(\d+(?:\.\d{1,2})?)?/);
+      if (!m) return;
+      const sku = m[1].toUpperCase();
+      if (seen.has(sku)) return;
+      seen.add(sku);
+      const item = listings.find(l => l.sku === sku && l.listed && !l.sold);
+      parsed.push({ sku, item, price: m[2] || "", plat: defPlat });
+    });
+    setRows(parsed); setDone(null);
+  };
+
+  const setRow = (i, patch) => setRows(prev => prev.map((r, j) => j === i ? { ...r, ...patch } : r));
+  const applyPlatAll = (p) => { setDefPlat(p); setRows(prev => prev.map(r => ({ ...r, plat: p }))); };
+
+  const valid     = rows.filter(r => r.item);
+  const incomplete = valid.filter(r => r.price === "" || isNaN(parseFloat(r.price)) || !r.plat);
+  const canConfirm = valid.length > 0 && incomplete.length === 0;
+
+  const confirm = () => {
+    if (!canConfirm) return;
+    const byKey = Object.fromEntries(valid.map(r => [r.sku, r]));
+    setListings(prev => prev.map(l => {
+      const r = byKey[l.sku];
+      if (!r) return l;
+      const price = parseFloat(r.price);
+      const days  = l.dayListed
+        ? Math.max(0, Math.floor((new Date(soldDate) - new Date(l.dayListed)) / 86400000))
+        : 0;
+      return { ...l, sold:true, soldPrice:price,
+        profit: parseFloat((price - l.price).toFixed(2)),
+        platform: r.plat, daySold: soldDate, days, shipped:false };
+    }));
+    const delist = valid
+      .map(r => ({ sku: r.sku, from: (r.item.platforms || []).filter(p => p !== r.plat) }))
+      .filter(d => d.from.length);
+    setDone({ count: valid.length, delist });
+    setInput(""); setRows([]);
+    sendPushNotification({
+      title: "SKUFlow",
+      body:  `💰 ${valid.length} item${valid.length!==1?"s":""} marked as sold` +
+             (delist.length ? ` — delist ${delist.length} from other platforms` : ""),
+      tag:   "bulk-sold",
+      notifKey: "notifSold",
+    });
+  };
+
+  const total = valid.reduce((s, r) => s + (parseFloat(r.price) || 0), 0);
+
+  return (
+    <div>
+      <div className="info-banner" style={{marginBottom:14}}>
+        <strong>Bulk Mark as Sold</strong> — paste SKUs one per line, each with its sold price
+        (e.g. <span className="mono">SK001 45</span>). Pick the platform once, tweak any row, then confirm them all.
+      </div>
+      <div className="qu-wrap">
+        <div className="qu-box">
+          <div className="qu-title">1 · Paste SKUs and prices</div>
+          <textarea className="qu-ta" style={{minHeight:130}}
+            placeholder={"SK001 45\nSK002 32.50\nSK003 28"}
+            value={input}
+            onChange={e => { setInput(e.target.value); setRows([]); setDone(null); }} />
+
+          <div className="qu-title" style={{marginTop:14}}>2 · Platform sold on</div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:6,marginTop:6}}>
+            {_platforms.map(p => (
+              <button key={p} onClick={() => applyPlatAll(p === defPlat ? null : p)} style={{
+                padding:"7px 4px",fontSize:11,fontWeight:700,textAlign:"center",
+                border:`1.5px solid ${defPlat===p?"var(--ac)":"var(--bd)"}`,
+                borderRadius:"var(--r)",cursor:"pointer",
+                background:defPlat===p?"var(--acl)":"var(--sf2)",
+                color:defPlat===p?"var(--ac)":"var(--txm)",
+              }}>{p}{defPlat===p&&" ✓"}</button>
+            ))}
+          </div>
+          <div style={{fontSize:11,color:"var(--txd)",marginTop:6}}>Applies to every row — change individual rows in the preview.</div>
+
+          <div style={{marginTop:12}}>
+            <label className="fl">Date Sold</label>
+            <input className="finp" type="date" value={soldDate}
+              onChange={e => setSoldDate(e.target.value)} style={{width:"100%"}} />
+          </div>
+
+          <div style={{display:"flex",gap:8,marginTop:14}}>
+            <button className="btn btn-o" style={{flex:1,justifyContent:"center"}}
+              onClick={parse} disabled={!input.trim()}>Preview →</button>
+            {rows.length > 0 && (
+              <button className="btn btn-p" style={{flex:1,justifyContent:"center"}}
+                onClick={confirm} disabled={!canConfirm}>
+                ✓ Confirm {valid.length} sale{valid.length!==1?"s":""}
+              </button>
+            )}
+          </div>
+          {rows.length > 0 && incomplete.length > 0 && (
+            <div style={{fontSize:11,color:"var(--ac)",marginTop:8,fontWeight:700}}>
+              ● {incomplete.length} row{incomplete.length!==1?"s":""} still need a price or platform
+            </div>
+          )}
+          {done && (
+            <div style={{marginTop:10,borderRadius:"var(--r)",overflow:"hidden"}}>
+              <div style={{background:"var(--gnl)",border:"1px solid rgba(31,92,53,.2)",padding:"9px 11px",fontSize:12,color:"var(--gn)",fontWeight:700}}>
+                ✓ {done.count} item{done.count!==1?"s":""} marked as sold
+              </div>
+              {done.delist.length > 0 && (
+                <div style={{background:"var(--aml)",border:"1px solid #f0c040",borderTop:"none",padding:"10px 11px",fontSize:11,color:"var(--am)"}}>
+                  <div style={{fontWeight:700,marginBottom:4}}>📋 Remember to delist:</div>
+                  {done.delist.map(d => (
+                    <div key={d.sku}><strong>{d.sku}</strong> from {d.from.join(", ")}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="qu-box">
+          <div className="qu-title">
+            Preview{rows.length > 0 && <span className="ss">{rows.length} SKUs parsed</span>}
+          </div>
+          {!rows.length ? (
+            <div style={{fontSize:12,color:"var(--txd)",padding:"24px 0",textAlign:"center"}}>
+              Paste SKUs and prices, then click Preview.
+            </div>
+          ) : (
+            <div>
+              {rows.map((r, i) => (
+                <div key={r.sku} style={{padding:"8px 0",borderBottom:"1px solid var(--bd)",fontSize:12}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
+                    <div style={{display:"flex",alignItems:"center",gap:8,minWidth:0}}>
+                      <span className="sku">{r.sku}</span>
+                      {!r.item && <span className="badge b-r">Not found / not listed / sold</span>}
+                    </div>
+                    {r.item && <div style={{fontSize:11,color:"var(--txm)",textAlign:"right"}}>
+                      {r.item.brand} · {r.item.size} · cost {fmt(r.item.price)}
+                    </div>}
+                  </div>
+                  {r.item && (
+                    <div style={{display:"flex",gap:6,marginTop:6,alignItems:"center"}}>
+                      <span style={{color:"var(--txm)",fontWeight:700}}>£</span>
+                      <input className="fi" style={{width:90,paddingLeft:10}} type="text" inputMode="decimal" placeholder="Price"
+                        value={r.price}
+                        onChange={e => { if (/^\d*\.?\d*$/.test(e.target.value)) setRow(i, { price: e.target.value }); }} />
+                      <select className="fi" style={{flex:1,paddingLeft:10}} value={r.plat || ""}
+                        onChange={e => setRow(i, { plat: e.target.value || null })}>
+                        <option value="">Platform…</option>
+                        {_platforms.map(p => <option key={p} value={p}>{p}</option>)}
+                      </select>
+                      {r.price !== "" && !isNaN(parseFloat(r.price)) && (
+                        <span style={{fontSize:11,fontWeight:700,color:parseFloat(r.price)-r.item.price>0?"var(--gn)":"var(--ac)",whiteSpace:"nowrap"}}>
+                          {fmt(parseFloat(r.price)-r.item.price)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+              <div style={{marginTop:10,padding:"8px 10px",background:"var(--sf2)",borderRadius:"var(--r)",fontSize:11,color:"var(--txm)"}}>
+                <strong style={{color:"var(--gn)"}}>{valid.length} ready</strong>
+                {" · "}{rows.length - valid.length} not found
+                {valid.length > 0 && <> · total sold <strong>{fmt(total)}</strong></>}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -6381,7 +6596,7 @@ function MarkSoldPage(props) {
   return (
     <div>
       <div style={{display:"flex",gap:6,marginBottom:14}}>
-        {[{id:"mark", label:"Mark as Sold"}, {id:"history", label:"Sold History"}].map(t => (
+        {[{id:"mark", label:"Mark as Sold"}, {id:"bulk", label:"Bulk (paste SKUs)"}, {id:"history", label:"Sold History"}].map(t => (
           <button key={t.id} onClick={()=>setTab(t.id)} style={{
             padding:"7px 14px",fontSize:12,fontWeight:700,cursor:"pointer",borderRadius:"var(--r)",
             border:`1.5px solid ${tab===t.id?"var(--ac)":"var(--bd)"}`,
@@ -6390,7 +6605,9 @@ function MarkSoldPage(props) {
           }}>{t.label}</button>
         ))}
       </div>
-      {tab==="mark" ? <QuickMarkSold {...props} /> : <SoldHistoryTab listings={props.listings} />}
+      {tab==="mark" ? <QuickMarkSold {...props} />
+        : tab==="bulk" ? <BulkMarkSold {...props} />
+        : <SoldHistoryTab listings={props.listings} />}
     </div>
   );
 }
@@ -6570,7 +6787,7 @@ function ShippingTab({ listings, setListings }) {
           </div>
           {awaitingReturn.map(l => (
             <div key={l.sku} className="ship-plat">
-              <div key={l.sku} className="ship-row" style={{flexWrap:"wrap",gap:8,background:"#fdf0f0",borderLeft:"3px solid var(--ac)",borderRadius:"0 var(--r) var(--r) 0"}}>
+              <div key={l.sku} className="ship-row" style={{flexWrap:"wrap",gap:8,background:"var(--acl)",borderLeft:"3px solid var(--ac)",borderRadius:"0 var(--r) var(--r) 0"}}>
                 <span className="sku" style={{minWidth:52}}>{l.sku}</span>
                 <div style={{flex:1,minWidth:120}}>
                   <div style={{fontWeight:700,fontSize:12}}>{l.name}</div>
@@ -8436,9 +8653,9 @@ function VersionHistory({ workspaceId, onRestore }) {
                     ↩ Restore this version
                   </button>
                 ) : (
-                  <div style={{background:"#fff8f0",border:"1px solid #f0c040",
+                  <div style={{background:"var(--aml)",border:"1px solid #f0c040",
                     borderRadius:"var(--r)",padding:"12px"}}>
-                    <div style={{fontSize:12,fontWeight:700,color:"#7a4e0e",marginBottom:8}}>
+                    <div style={{fontSize:12,fontWeight:700,color:"var(--am)",marginBottom:8}}>
                       ⚠ This replaces your current data. Are you sure?
                     </div>
                     <div style={{display:"flex",gap:8}}>
@@ -8709,7 +8926,7 @@ function SGolInput({ label, value, onChange, currency }) {
     <div style={{minWidth:0}}>
       <div style={{fontSize:11,fontWeight:600,color:"var(--txm)",marginBottom:4}}>{label}</div>
       <div style={{display:"flex",alignItems:"center",background:"var(--card-bg)",border:"1.5px solid var(--bd)",borderRadius:"var(--r2)",overflow:"hidden",boxShadow:"var(--shadow)",minWidth:0}}>
-        <div style={{padding:"0 8px",height:36,display:"flex",alignItems:"center",background:"#F9FAFB",borderRight:"1px solid var(--bd)",fontSize:13,fontWeight:700,color:"var(--txm)"}}>{currency}</div>
+        <div style={{padding:"0 8px",height:36,display:"flex",alignItems:"center",background:"var(--sf2)",borderRight:"1px solid var(--bd)",fontSize:13,fontWeight:700,color:"var(--txm)"}}>{currency}</div>
         <input
           type="text" inputMode="decimal"
           style={{flex:1,minWidth:0,width:"100%",height:36,border:"none",background:"transparent",padding:"0 8px",fontSize:13,fontWeight:700,color:"var(--tx)",fontFamily:"inherit",outline:"none",fontVariantNumeric:"tabular-nums"}}
@@ -8922,7 +9139,7 @@ function STabNotifications({ as, setAS }) {
         <div>
           <div className="s-row-label" style={{color: ok ? "var(--gn)" : "var(--ac)"}}>{ok ? "✓ " : "● "}{statusLine}</div>
           {isIOS && !isStandalone && (
-            <div className="s-row-sub" style={{color:"#7a4e0e",marginTop:4}}>
+            <div className="s-row-sub" style={{color:"var(--am)",marginTop:4}}>
               On iPhone, notifications only work when SKUFlow is opened from the Home Screen: Share → Add to Home Screen, then open it from there.
             </div>
           )}
