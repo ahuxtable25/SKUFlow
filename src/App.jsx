@@ -5415,7 +5415,7 @@ Rules:
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-5",
+          model: "claude-sonnet-5-5",
           max_tokens: 1000,
           messages: [{
             role: "user",
@@ -5465,7 +5465,7 @@ Return exactly this JSON shape:
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-5",
+          model: "claude-sonnet-5-5",
           max_tokens: 400,
           messages: [{ role: "user", content: buildDescPrompt(item, condition, notes) }]
         })
@@ -5494,7 +5494,7 @@ Return exactly this JSON shape:
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-5",
+          model: "claude-sonnet-5-5",
           max_tokens: 400,
           messages: [{ role: "user", content: buildDescPrompt(item, condition, notes, true) }]
         })
