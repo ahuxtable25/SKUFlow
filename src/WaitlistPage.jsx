@@ -42,22 +42,36 @@ export default function WaitlistPage() {
       padding: "24px 16px", boxSizing: "border-box",
     }}>
       <div style={{ width: "100%", maxWidth: 480, textAlign: "center" }}>
-        <div style={{
-          fontSize: 28, fontWeight: 800, letterSpacing: "-.5px", color: COLORS.tx, marginBottom: 8,
-        }}>
-          SKUFlow
-        </div>
-        <div style={{ fontSize: 15, color: COLORS.txm, marginBottom: 4, fontWeight: 700 }}>
+        <img src="/skuflow-logo.png" alt="SKUFlow — Reseller OS" width="240" height="80"
+          style={{ display: "block", margin: "0 auto 22px", maxWidth: "70%", height: "auto" }} />
+        <div style={{ fontSize: 20, color: COLORS.tx, marginBottom: 8, fontWeight: 800, letterSpacing: "-.3px", lineHeight: 1.25 }}>
           The reseller business OS — launching soon.
         </div>
-        <div style={{ fontSize: 13, color: COLORS.txd, marginBottom: 28, lineHeight: 1.6 }}>
+        <div style={{ fontSize: 13.5, color: COLORS.txm, marginBottom: 20, lineHeight: 1.6 }}>
           Track stock, listings, and profit across every platform in one place.
           Join the waitlist now and get <strong style={{ color: COLORS.ac }}>your first month free</strong> when we launch.
+        </div>
+
+        <div style={{ display: "inline-block", textAlign: "left", marginBottom: 22 }}>
+          {[
+            "See dead stock before it costs you",
+            "Profit on every item, after fees and costs",
+            "Goals, best weeks and what to buy next",
+          ].map(t => (
+            <div key={t} style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 13, color: COLORS.tx, fontWeight: 700, margin: "7px 0" }}>
+              <span style={{
+                flex: "none", width: 18, height: 18, borderRadius: "50%", background: COLORS.ac, color: "#fff",
+                fontSize: 11, lineHeight: "18px", textAlign: "center",
+              }}>✓</span>
+              {t}
+            </div>
+          ))}
         </div>
 
         <div style={{
           background: COLORS.sf, border: `1px solid ${COLORS.bdd}`, borderRadius: 14,
           padding: "28px 24px", boxShadow: "0 4px 24px rgba(0,0,0,.06)", textAlign: "left",
+          borderTop: `4px solid ${COLORS.ac}`,
         }}>
           {status === "ok" ? (
             <div style={{ textAlign: "center", padding: "12px 0" }}>
@@ -127,6 +141,18 @@ export default function WaitlistPage() {
               </button>
             </form>
           )}
+        </div>
+
+        <div style={{ marginTop: 24 }}>
+          <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".6px", color: COLORS.txd, marginBottom: 10 }}>
+            One place for
+          </div>
+          <div style={{ display: "flex", justifyContent: "center", gap: 14 }}>
+            {["depop", "vinted", "ebay"].map(n => (
+              <img key={n} src={`/logo-${n}.png`} alt={n} width="40" height="40"
+                style={{ borderRadius: 10, boxShadow: "0 1px 6px rgba(0,0,0,.12)" }} />
+            ))}
+          </div>
         </div>
 
         <div style={{ fontSize: 11, color: COLORS.txd, marginTop: 20 }}>
