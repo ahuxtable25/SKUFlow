@@ -640,12 +640,12 @@ const CSS = `
      one of them has to flip, not just the --card-bg / --main-bg pair */
   --bg:       #0E1015;
   --main-bg:  #0E1015;
-  --card-bg:  #16181D;
-  --sf:       #16181D;
-  --sf2:      #1E2028;
-  --sf3:      #2A2D35;
-  --bd:       #2A2D35;
-  --bdd:      #3A3E49;
+  --card-bg:  #1E2226;
+  --sf:       #1E2226;
+  --sf2:      #272C31;
+  --sf3:      #323840;
+  --bd:       #323840;
+  --bdd:      #3E454E;
   --tx:       #F9FAFB;
   --txm:      #9CA3AF;
   --txd:      #6B7280;
@@ -10739,6 +10739,14 @@ export default function App() {
     } else {
       document.documentElement.setAttribute("data-theme", theme);
     }
+    // Keep the phone's status-bar strip the same colour as the page for the
+    // chosen theme (otherwise it can stay black after leaving Night)
+    const root = document.documentElement;
+    const bg = getComputedStyle(root).getPropertyValue("--main-bg").trim() || "#f4f3f0";
+    root.style.backgroundColor = bg;
+    let m = document.querySelector('meta[name="theme-color"]');
+    if (!m) { m = document.createElement("meta"); m.name = "theme-color"; document.head.appendChild(m); }
+    m.setAttribute("content", bg);
   }, [liveData?.appSettings?.theme]);
 
   const setLiveData = (updater) => {
