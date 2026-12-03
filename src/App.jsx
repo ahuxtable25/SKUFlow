@@ -5520,7 +5520,7 @@ function ListingDrafter({ listings, setListings, liveData, tier, onOpenSettings 
     const measLabel = isWaist ? "Waist" : "Pit to pit";
     const measValue = isWaist ? it.pitToPit.replace(/^[wW]\s*/,"").trim() : it.pitToPit;
     const body = text.split(/\r?\n/)
-      .filter(line => !/^\W*(sku|size|length|pit to pit|waist)\s*:/i.test(line))
+      .filter(line => line.trim() !== it.sku && !/^\W*(sku|size|length|pit to pit|waist)\s*:/i.test(line))
       .join("\n").replace(/\n{3,}/g, "\n\n").trim();
     return [
       body,
@@ -5529,7 +5529,7 @@ function ListingDrafter({ listings, setListings, liveData, tier, onOpenSettings 
       `Length: ${it.length || "[length]"}`,
       `${measLabel}: ${measValue || `[${measLabel.toLowerCase()}]`}`,
       "",
-      `SKU: ${it.sku}`,
+      it.sku,
     ].join("\n");
   };
 
@@ -10498,7 +10498,7 @@ function OnbStep5() {
         ))}
       </div>
       <div style={{background:"var(--acl)",borderRadius:"var(--r2)",padding:"12px 14px",fontSize:12,color:"var(--tx)",lineHeight:1.6}}>
-        Example: "Levi's Blue Wash Jeans 🔥 — 90s straight leg with that lived-in fade. Excellent condition. SKU: A12"
+        Example: "Levi's Blue Wash Jeans 🔥 — 90s straight leg with that lived-in fade. Excellent condition. A12"
       </div>
     </div>
   );
