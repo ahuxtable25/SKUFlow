@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { supabase } from "./supabaseClient.js";
 
 const COLORS = {
@@ -6,12 +6,28 @@ const COLORS = {
   ac: "#c0273a", acl: "#faebec", ach: "#a31f30", bdd: "#e5e3dc",
 };
 
+/* Founding offer: the first FOUNDING_SPOTS signups. The counter shows the real
+   number from waitlist_count() (see skuflow_waitlist_count.sql) and stays hidden
+   if that function isn't available. */
+const FOUNDING_SPOTS = 100;
+
 export default function WaitlistPage() {
   const [name,    setName]    = useState("");
   const [email,   setEmail]   = useState("");
   const [loading, setLoading] = useState(false);
   const [status,  setStatus]  = useState(null); // null | "ok" | "duplicate" | "error"
   const [errMsg,  setErrMsg]  = useState("");
+  const [count,   setCount]   = useState(null); // real signups, null = unknown
+  const [joinedAs, setJoinedAs] = useState(null); // signups before this one
+
+  const loadCount = async () => {
+    const { data, error } = await supabase.rpc("waitlist_count");
+    if (!error && typeof data === "number") setCount(data);
+  };
+  useEffect(() => { loadCount(); }, []);
+
+  const spotsLeft = count === null ? null : Math.max(0, FOUNDING_SPOTS - count);
+  const soldOut = spotsLeft === 0;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -32,7 +48,9 @@ export default function WaitlistPage() {
       }
       return;
     }
+    setJoinedAs(count);
     setStatus("ok");
+    loadCount();
   };
 
   return (
@@ -48,8 +66,13 @@ export default function WaitlistPage() {
           The reseller business OS — launching soon.
         </div>
         <div style={{ fontSize: 13.5, color: COLORS.txm, marginBottom: 20, lineHeight: 1.6 }}>
-          Track stock, listings, and profit across every platform in one place.
-          Join the waitlist now and get <strong style={{ color: COLORS.ac }}>your first month free</strong> when we launch.
+          Track stock, listings and profit across every platform.{" "}
+          {soldOut ? (
+            <>The 100 founding spots have gone. Join the waitlist and we'll email you at launch. Pro is £17.99. Cancel anytime.</>
+          ) : (
+            <>The first 100 on the waitlist get <strong style={{ color: COLORS.ac }}>Pro free for 2 months</strong>, then{" "}
+            <strong style={{ color: COLORS.ac }}>£6.99/month, locked in</strong>. After launch, Pro is £17.99. Cancel anytime.</>
+          )}
         </div>
 
         <div style={{ display: "inline-block", textAlign: "left", marginBottom: 22 }}>
@@ -80,7 +103,12 @@ export default function WaitlistPage() {
                 You're on the list!
               </div>
               <div style={{ fontSize: 12.5, color: COLORS.txm, lineHeight: 1.6 }}>
-                We'll email you as soon as SKUFlow launches — with your free month attached.
+                We'll email you as soon as SKUFlow launches.{" "}
+                {joinedAs === null
+                  ? "The first 100 on the waitlist get Pro free for 2 months, then £6.99/month, locked in."
+                  : joinedAs < FOUNDING_SPOTS
+                    ? "You've claimed a founding spot: Pro free for 2 months, then £6.99/month, locked in."
+                    : ""}
               </div>
             </div>
           ) : status === "duplicate" ? (
@@ -137,8 +165,13 @@ export default function WaitlistPage() {
                 textTransform: "uppercase", letterSpacing: ".4px", cursor: "pointer",
                 opacity: loading ? 0.6 : 1,
               }}>
-                {loading ? "Joining…" : "Join the Waitlist"}
+                {loading ? "Joining…" : soldOut ? "Join the Waitlist" : "Claim my spot"}
               </button>
+              {spotsLeft > 0 && (
+                <div style={{ textAlign: "center", fontSize: 12, fontWeight: 700, color: COLORS.ac, marginTop: 10 }}>
+                  {spotsLeft} of {FOUNDING_SPOTS} spots left
+                </div>
+              )}
             </form>
           )}
         </div>
