@@ -2,10 +2,11 @@ import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { supabase } from "./supabaseClient.js";
 
 /* ── Save entire app state to Supabase (upsert single row per workspace) ── */
-const saveState = async (workspaceId, listings, stockData, goals) => {
+const sameMoment = (a, b) => !!a && !!b && Date.parse(a) === Date.parse(b);
+
+const saveState = async (workspaceId, listings, stockData, goals, ts = new Date().toISOString()) => {
   if (!workspaceId) return false;
   try {
-    const ts = new Date().toISOString();
     const { error } = await supabase.from("app_state").upsert({
       workspace_id: workspaceId,
       listings,
@@ -285,8 +286,86 @@ const getNextItemSku = (listings, as = {}) => {
   return { prefix, sep: prefix ? fmt.sep : "", next };
 };
 
+/* Waits until typing pauses before a table re-filters. */
+function useDebounced(value, ms = 250) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return debounced;
+}
+
+/* Long tables show one page of rows at a time. Filtering, sorting, exports,
+   select-all and bulk actions still work on every matching row. */
+const PAGE_SIZE = 50;
+function usePages(rows, resetKey) {
+  const [page, setPage] = useState(0);
+  const topRef = useRef(null);
+  useEffect(() => { setPage(0); }, [resetKey]);
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const current = Math.min(page, pageCount - 1);
+  const pageRows = rows.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
+  const goTo = (n) => {
+    setPage(n);
+    const el = topRef.current;
+    if (!el) return;
+    el.querySelector(".ts")?.scrollTo({ top: 0 });
+    if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start" });
+  };
+  const toLast = () => setPage(Number.MAX_SAFE_INTEGER);
+  return { pageRows, page: current, pageCount, total: rows.length, goTo, toLast, topRef };
+}
+
+function Pager({ pages }) {
+  const { page, pageCount, total, goTo } = pages;
+  if (total <= PAGE_SIZE) return null;
+  const first = page * PAGE_SIZE + 1;
+  const last  = Math.min(total, (page + 1) * PAGE_SIZE);
+  const btn = (label, to, disabled, title) => (
+    <button type="button" className="btn btn-o btn-sm" onClick={() => goTo(to)} disabled={disabled}
+      title={title} aria-label={title} style={disabled ? { opacity: .4, cursor: "default" } : undefined}>{label}</button>
+  );
+  return (
+    <div className="pager" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:8,fontSize:11,color:"var(--txm)"}}>
+      <span>Showing {first}–{last} of {total}</span>
+      <div style={{display:"flex",gap:6,alignItems:"center"}}>
+        {btn("«", 0, page === 0, "First page")}
+        {btn("‹ Prev", page - 1, page === 0, "Previous page")}
+        <span style={{whiteSpace:"nowrap"}}>Page {page + 1} of {pageCount}</span>
+        {btn("Next ›", page + 1, page >= pageCount - 1, "Next page")}
+        {btn("»", pageCount - 1, page >= pageCount - 1, "Last page")}
+      </div>
+    </div>
+  );
+}
+
+/* Mover tags are looked up once per item group, not once per row. */
+const tagIndex = new WeakMap(); // listings array -> { groups, tags }
+const tagKey = (name, type, brand) => JSON.stringify([name, type, brand]);
 const getTag = (name, type, brand, listings) => {
-  const items = listings.filter(l=>l.name===name&&l.type===type&&l.brand===brand&&l.listed);
+  let index = tagIndex.get(listings);
+  if (!index) {
+    const groups = new Map();
+    for (const l of listings) {
+      if (!l.listed) continue;
+      const k = tagKey(l.name, l.type, l.brand);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(l);
+    }
+    index = { groups, tags: new Map() };
+    tagIndex.set(listings, index);
+  }
+  const key = tagKey(name, type, brand);
+  let tag = index.tags.get(key);
+  if (!tag) {
+    tag = tagFor(index.groups.get(key) || []);
+    index.tags.set(key, tag);
+  }
+  return tag;
+};
+
+const tagFor = (items) => {
   const sold  = items.filter(l=>l.sold&&l.days!=null);
   if (!sold.length) return "UNKNOWN";          // 0 sold — no data
   if (sold.length < 3 && sold.length < items.length) return "NEW"; // too early only if unsold items remain
@@ -2128,10 +2207,12 @@ function StockTab({ stockData, setStockData, listings, setListings, liveData, ha
     setSortCol(col);
   };
 
+  const query = useDebounced(search);
+
   const filtered = useMemo(() => {
     let d = [...colFiltered];           // already passed through column filters
-    if (search.trim()) {
-      const s = search.toLowerCase();
+    if (query.trim()) {
+      const s = query.toLowerCase();
       d = d.filter(r =>
         r.name.toLowerCase().includes(s) ||
         r.bundleSku.toLowerCase().includes(s) ||
@@ -2152,7 +2233,9 @@ function StockTab({ stockData, setStockData, listings, setListings, liveData, ha
       });
     }
     return d;
-  }, [colFiltered, search, websiteFilter, restockFilter, sortCol, sortDir]);
+  }, [colFiltered, query, websiteFilter, restockFilter, sortCol, sortDir]);
+
+  const pages = usePages(filtered, JSON.stringify([search, websiteFilter, restockFilter, sortCol, sortDir, filters]));
 
   const visCols = cols.filter(c => c.visible);
   const { getStyle: getStockColStyle, onMouseDown: onStockColResize } = useColWidths(cols);
@@ -2322,7 +2405,7 @@ function StockTab({ stockData, setStockData, listings, setListings, liveData, ha
       <FilterChips colDefs={cols} activeFilters={activeFilters} clearFilter={clearFilter} clearAll={clearAll} />
 
       {/* Table */}
-      <div className="tw">
+      <div className="tw" ref={pages.topRef}>
         <ZoomBar {...stockZoom} />
         <div className="ts">
           <div style={stockZoom.style()}>
@@ -2353,7 +2436,7 @@ function StockTab({ stockData, setStockData, listings, setListings, liveData, ha
                     No bundles match your search.
                   </td>
                 </tr>
-              ) : filtered.map(s => {
+              ) : pages.pageRows.map(s => {
                 // Find the raw stock item (not derived) so drawer gets original data
                 const rawStock = stockData.find(r => r.bundleSku===s.bundleSku && r.name===s.name) || s;
                 return (
@@ -2374,6 +2457,8 @@ function StockTab({ stockData, setStockData, listings, setListings, liveData, ha
           </div>{/* end zoom wrap */}
         </div>{/* end .ts */}
       </div>{/* end .tw */}
+
+      <Pager pages={pages} />
 
       {/* Footer */}
       <div style={{marginTop:8,fontSize:11,color:"var(--txd)",textAlign:"right"}}>
@@ -3471,6 +3556,8 @@ function ListingsTab({ listings, setListings, stockData, customPlatforms, liveDa
     pendingReturn: listings.filter(l => l.pendingReturn).length,
   }), [listings]);
 
+  const query = useDebounced(search);
+
   /* Filtered + sorted rows — chains after column filters */
   const rows = useMemo(() => {
     let d = [...colFiltered];
@@ -3483,8 +3570,8 @@ function ListingsTab({ listings, setListings, stockData, customPlatforms, liveDa
     if (activeTab === "all" && !showSold) d = d.filter(l => !l.sold);
 
     // Search
-    if (search.trim()) {
-      const s = search.toLowerCase();
+    if (query.trim()) {
+      const s = query.toLowerCase();
       d = d.filter(l =>
         (l.sku||"").toLowerCase().includes(s) ||
         (l.name||"").toLowerCase().includes(s) ||
@@ -3512,7 +3599,9 @@ function ListingsTab({ listings, setListings, stockData, customPlatforms, liveDa
       });
     }
     return d;
-  }, [colFiltered, activeTab, showSold, search, bundleFilter, platFilter, sizeFilter, sortCol, sortDir]);
+  }, [colFiltered, activeTab, showSold, query, bundleFilter, platFilter, sizeFilter, sortCol, sortDir]);
+
+  const pages = usePages(rows, JSON.stringify([activeTab, showSold, search, bundleFilter, platFilter, sizeFilter, sortCol, sortDir, colFilters]));
 
   const visCols = cols.filter(c => c.visible);
   const { getStyle: getColStyle, onMouseDown: onColResize } = useColWidths(cols);
@@ -3581,6 +3670,7 @@ function ListingsTab({ listings, setListings, stockData, customPlatforms, liveDa
           onAdd={(newL) => {
             setListings(prev => [...prev, newL]);
             setShowAdd(false);
+            if (!sortCol) pages.toLast(); // new items sit at the end of the list
           }}
           onClose={() => setShowAdd(false)}
         />
@@ -3735,7 +3825,7 @@ function ListingsTab({ listings, setListings, stockData, customPlatforms, liveDa
       <FilterChips colDefs={cols} activeFilters={activeColFilters} clearFilter={clearColFilter} clearAll={clearColAll} />
 
       {/* ── Table ── */}
-      <div className="tw">
+      <div className="tw" ref={pages.topRef}>
         <ZoomBar {...tblZoom} />
         <div className="ts">
           <div style={tblZoom.style()}>
@@ -3748,6 +3838,7 @@ function ListingsTab({ listings, setListings, stockData, customPlatforms, liveDa
                     type="checkbox"
                     checked={allSelected}
                     onChange={toggleAll}
+                    title={`Select all ${rows.length} matching listings`}
                     style={{cursor:"pointer",accentColor:"var(--ac)"}}
                   />
                 </th>
@@ -3776,7 +3867,7 @@ function ListingsTab({ listings, setListings, stockData, customPlatforms, liveDa
                       sub="No items match this filter right now." />
                   </td>
                 </tr>
-              ) : rows.map(l => {
+              ) : pages.pageRows.map(l => {
                 const isSel  = selected.has(l.sku);
                 const rowCls = [
                   "clickable",
@@ -3821,6 +3912,9 @@ function ListingsTab({ listings, setListings, stockData, customPlatforms, liveDa
           </div>{/* end zoom wrap */}
         </div>{/* end .ts */}
       </div>{/* end .tw */}
+
+      <Pager pages={pages} />
+      {selected.size > 0 && <div style={{height:90}} /> /* keeps the pager clear of the action bar */}
 
       {/* ── Floating bulk action bar ── */}
       {selected.size > 0 && (
@@ -3867,10 +3961,19 @@ function useTableFilters(rows, colDefs) {
     return true;
   });
 
+  const settled = useDebounced(filters);
+
   const filtered = useMemo(() => {
-    if (!activeFilters.length) return rows;
+    const applied = Object.entries(settled).filter(([,v]) => {
+      if (v === null || v === undefined || v === "") return false;
+      if (typeof v === "object") {
+        return Object.values(v).some(x => x !== "" && x !== null && x !== undefined);
+      }
+      return true;
+    });
+    if (!applied.length) return rows;
     return rows.filter(row => {
-      return activeFilters.every(([colId, fv]) => {
+      return applied.every(([colId, fv]) => {
         const cell = row[colId];
         if (fv === null || fv === undefined || fv === "") return true;
         // Range filter { min, max }
@@ -3888,7 +3991,7 @@ function useTableFilters(rows, colDefs) {
         return String(cell ?? "").toLowerCase().includes(String(fv).toLowerCase());
       });
     });
-  }, [rows, filters]);
+  }, [rows, settled]);
 
   const btnRef = useRef(null);
 
@@ -4539,6 +4642,8 @@ function ListingDataTab({ listings, liveData }) {
   // Filter hooks for each table
   const toListF  = useTableFilters(taggedToList,  toListCols);
   const activeF  = useTableFilters(taggedActive,  activeCols);
+  const toListPages = usePages(toListF.filtered, JSON.stringify(toListF.filters));
+  const activePages = usePages(activeF.filtered, JSON.stringify(activeF.filters));
 
   // By-tag breakdown
   const byTag = (arr, tag) => arr.filter(l => getTag(l.name,l.type,l.brand,listings)===tag).length;
@@ -4569,7 +4674,9 @@ function ListingDataTab({ listings, liveData }) {
     return "—";
   };
 
-  const TableSection = ({ title, subtitle, fHook, cols, setCols, showCP, setShowCP,
+  // Called as a function, not used as <TableSection/>: a component defined in
+  // here would be rebuilt on every render and drop focus from the filter boxes.
+  const tableSection = ({ title, subtitle, fHook, allRows, pages, cols, setCols, showCP, setShowCP,
                           renderCell, exportName, zoom }) => {
     const visCols = cols.filter(c => c.visible);
     return (
@@ -4582,7 +4689,7 @@ function ListingDataTab({ listings, liveData }) {
               ⚡ Filters {fHook.activeFilters.length>0 && <span style={{background:"var(--ac)",color:"#fff",borderRadius:10,padding:"0 5px",fontSize:9,marginLeft:3}}>{fHook.activeFilters.length}</span>}
             </button>
             {fHook.showPanel && (
-              <FilterPanel colDefs={cols} rows={fHook.filtered}
+              <FilterPanel colDefs={cols} rows={allRows}
                 filters={fHook.filters} setFilter={fHook.setFilter}
                 clearAll={fHook.clearAll} onClose={()=>fHook.setShowPanel(false)} anchorRef={fHook.btnRef} />
             )}
@@ -4598,7 +4705,7 @@ function ListingDataTab({ listings, liveData }) {
           ]} />
         </div>
         <FilterChips colDefs={cols} activeFilters={fHook.activeFilters} clearFilter={fHook.clearFilter} clearAll={fHook.clearAll} />
-        <div className="tw">
+        <div className="tw" ref={pages.topRef}>
           {zoom && <ZoomBar {...zoom} />}
           <div className="ts"><div style={zoom ? zoom.style() : {}}>
           <table className="tbl" style={{minWidth:"100%"}}>
@@ -4608,7 +4715,7 @@ function ListingDataTab({ listings, liveData }) {
             <tbody>
               {fHook.filtered.length===0
                 ? <tr><td colSpan={visCols.length} style={{textAlign:"center",padding:22,color:"var(--txd)"}}>No items match filters.</td></tr>
-                : fHook.filtered.map(l=>(
+                : pages.pageRows.map(l=>(
                   <tr key={l.sku}>
                     {visCols.map(c=><td key={c.id}>{renderCell(c.id, l)}</td>)}
                   </tr>
@@ -4618,6 +4725,7 @@ function ListingDataTab({ listings, liveData }) {
           </table>
           </div></div>
         </div>
+        <Pager pages={pages} />
         <div style={{marginTop:6,fontSize:11,color:"var(--txd)",textAlign:"right"}}>
           {fHook.filtered.length} item{fHook.filtered.length!==1?"s":""}
           {fHook.activeFilters.length>0?" (filtered)":""}
@@ -4691,16 +4799,16 @@ function ListingDataTab({ listings, liveData }) {
               }
             </div>
           </div>
-          <TableSection
-            title="To Be Listed"
-            subtitle={`${toListF.filtered.length} items`}
-            fHook={toListF}
-            cols={toListCols} setCols={setToListCols}
-            showCP={showToListCP} setShowCP={setShowToListCP}
-            renderCell={renderActiveCell}
-            exportName="to_be_listed"
-            zoom={toListZoom}
-          />
+          {tableSection({
+            title: "To Be Listed",
+            subtitle: `${toListF.filtered.length} items`,
+            fHook: toListF, allRows: taggedToList, pages: toListPages,
+            cols: toListCols, setCols: setToListCols,
+            showCP: showToListCP, setShowCP: setShowToListCP,
+            renderCell: renderActiveCell,
+            exportName: "to_be_listed",
+            zoom: toListZoom,
+          })}
         </>
       )}
 
@@ -4731,16 +4839,16 @@ function ListingDataTab({ listings, liveData }) {
               }
             </div>
           </div>
-          <TableSection
-            title="Active Listings"
-            subtitle={`${activeF.filtered.length} items`}
-            fHook={activeF}
-            cols={activeCols} setCols={setActiveCols}
-            showCP={showActiveCP} setShowCP={setShowActiveCP}
-            renderCell={renderActiveCell}
-            exportName="active_listings"
-            zoom={activeZoom}
-          />
+          {tableSection({
+            title: "Active Listings",
+            subtitle: `${activeF.filtered.length} items`,
+            fHook: activeF, allRows: taggedActive, pages: activePages,
+            cols: activeCols, setCols: setActiveCols,
+            showCP: showActiveCP, setShowCP: setShowActiveCP,
+            renderCell: renderActiveCell,
+            exportName: "active_listings",
+            zoom: activeZoom,
+          })}
         </>
       )}
 
@@ -10874,6 +10982,7 @@ export default function App() {
           console.error("Supabase load error:", error);
           setStorageStatus("error");
         } else if (data) {
+          heldTs.current = data.updated_at || null;
           // Apply whenever the field is present — an empty array is valid
           // data (e.g. after Reset Data), not "nothing to load".
           if (data.listings)    setListingsRaw(data.listings);
@@ -10918,12 +11027,16 @@ export default function App() {
   /* ── Supabase Realtime — push changes from other devices instantly ── */
   const channelRef = useRef(null);
 
+  /* updated_at of the saved copy this screen already holds */
+  const heldTs = useRef(null);
+
   const applyRemotePayload = useCallback((data) => {
     if (!data) return;
     if (isRemoteUpdate.current) return;
     const remoteTs = data.updated_at;
     const localTs  = lastSaveTs.current;
     if (localTs && remoteTs && remoteTs <= localTs) return;
+    heldTs.current = remoteTs || null;
     isRemoteUpdate.current = true;
     setTimeout(() => { isRemoteUpdate.current = false; }, 2000);
     if (data.listings) {
@@ -10969,11 +11082,16 @@ export default function App() {
     const onVisible = async () => {
       if (document.visibilityState !== "visible") return;
       if (!workspaceId) return;
-      // Always re-fetch when returning to the app (home screen → app, tab switch etc.)
+      // On returning to the app (home screen → app, tab switch etc.) ask only when
+      // the data last changed, and download it all just if that's not what we hold.
       // Bypass both guards so stale state never blocks the refresh
       try {
-        const { data } = await supabase
-          .from("app_state").select("*").eq("workspace_id", workspaceId).single();
+        const { data: stamp } = await supabase
+          .from("app_state").select("updated_at").eq("workspace_id", workspaceId).single();
+        const changed = stamp && !sameMoment(stamp.updated_at, heldTs.current);
+        const { data } = changed
+          ? await supabase.from("app_state").select("*").eq("workspace_id", workspaceId).single()
+          : { data: null };
         if (data) {
           // Clear both guards temporarily so applyRemotePayload always applies
           const savedTs     = lastSaveTs.current;
@@ -11017,7 +11135,8 @@ export default function App() {
       const ts = new Date().toISOString();
       lastSaveTs.current = ts;
       setTimeout(() => { isRemoteUpdate.current = false; }, 2000);
-      const ok = await saveState(workspaceId, listings, stockData, goals);
+      const ok = await saveState(workspaceId, listings, stockData, goals, ts);
+      if (ok) heldTs.current = ts;
       setStorageStatus(ok ? "saved" : "error");
     }, 800);
   }, [workspaceId]);
@@ -11106,7 +11225,8 @@ export default function App() {
     const ts = new Date().toISOString();
     lastSaveTs.current = ts;
     setTimeout(() => { isRemoteUpdate.current = false; }, 2000);
-    const ok = await saveState(workspaceId, saveListings, saveStockData, { weekly: weeklyGoal, monthly: monthlyGoal, weeklyRev: weeklyRevGoal, monthlyRev: monthlyRevGoal, liveData });
+    const ok = await saveState(workspaceId, saveListings, saveStockData, { weekly: weeklyGoal, monthly: monthlyGoal, weeklyRev: weeklyRevGoal, monthlyRev: monthlyRevGoal, liveData }, ts);
+    if (ok) heldTs.current = ts;
     if (ok) saveManualSnapshot(workspaceId, saveListings, saveStockData, { weekly: weeklyGoal, monthly: monthlyGoal, weeklyRev: weeklyRevGoal, monthlyRev: monthlyRevGoal, liveData });
     const time = new Date().toLocaleTimeString("en-GB", { hour:"2-digit", minute:"2-digit" });
     setHardSaveMsg(ok ? `✓ Saved at ${time} — ${saveListings.length} listings` : "✗ Save failed — check connection");
@@ -11128,6 +11248,7 @@ export default function App() {
         const localTs  = lastSaveTs.current;
         // Only apply if remote is newer OR we have no local timestamp
         if (!localTs || !remoteTs || remoteTs > localTs) {
+          heldTs.current = remoteTs || null;
           // Apply whenever the field is present — an empty array is valid
           // data (e.g. after Reset Data), not "nothing to load".
           if (data.listings)    setListingsRaw(data.listings);
