@@ -97,6 +97,12 @@ const IS_SUNDAY   = getIsSunday();
    target the right OneSignal external_user_id — same pattern as PLATFORMS. */
 let CURRENT_WORKSPACE_ID = null;
 
+/* Headers for our own /api routes: they only answer a signed-in user. */
+async function apiHeaders() {
+  const { data: { session } } = await supabase.auth.getSession();
+  return { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || ""}` };
+}
+
 /* ── OneSignal — send push to this workspace's subscribed devices only ── */
 async function sendPushNotification(payload) {
   // Check notification preferences from appSettings
@@ -115,11 +121,10 @@ async function sendPushNotification(payload) {
   try {
     await fetch("/api/push", {
       method:  "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: await apiHeaders(),
       body:    JSON.stringify({
-        title:       payload.title || "SKUFlow",
-        message:     payload.body  || "",
-        workspaceId: CURRENT_WORKSPACE_ID,
+        title:   payload.title || "SKUFlow",
+        message: payload.body  || "",
       }),
     });
   } catch (e) { console.warn("[OneSignal] push failed:", e); }
@@ -5452,10 +5457,9 @@ const DRAFTER_LENGTH_WORDS = { short: 40, medium: 80, detailed: 150 };
 /* One request = one draft. /api/claude checks the session, counts the draft
    against the plan's monthly allowance and picks the model. */
 async function requestDraft(prompts) {
-  const { data: { session } } = await supabase.auth.getSession();
   const r = await fetch("/api/claude", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || ""}` },
+    headers: await apiHeaders(),
     body: JSON.stringify(prompts),
   });
   const data = await r.json().catch(() => ({}));
@@ -9205,8 +9209,8 @@ function STabNotifications({ as, setAS }) {
     try {
       if (!CURRENT_WORKSPACE_ID) throw new Error("No workspace signed in");
       const r = await fetch("/api/push", {
-        method:"POST", headers:{ "Content-Type":"application/json" },
-        body: JSON.stringify({ title:"SKUFlow", message:"✅ Test notification — push is working", workspaceId: CURRENT_WORKSPACE_ID }),
+        method:"POST", headers: await apiHeaders(),
+        body: JSON.stringify({ title:"SKUFlow", message:"✅ Test notification — push is working" }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) setMsg({ ok:false, text:"Server error: " + (typeof d.error === "string" ? d.error : JSON.stringify(d.error || r.status)) });
