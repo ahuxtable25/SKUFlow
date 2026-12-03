@@ -5390,13 +5390,28 @@ function ListingDrafter({ listings, setListings, liveData, tier, onOpenSettings 
 
   const item = listings.find(l => l.sku === selSku);
 
-  /* ── Description prompt — matches screenshot style exactly ── */
-  const buildDescPrompt = (it, cond, extra, different = false) => {
+  /* ── Size, measurements and SKU go underneath the written description.
+     Added here rather than by the AI so the layout is always the same. ── */
+  const finishDesc = (text, it) => {
     const isWaist = /^[wW]\s*\d/.test(it.pitToPit || "");
     const measLabel = isWaist ? "Waist" : "Pit to pit";
-    const measValue = isWaist
-      ? (it.pitToPit || "not specified").replace(/^[wW]\s*/,"").trim()
-      : (it.pitToPit || "not specified");
+    const measValue = isWaist ? it.pitToPit.replace(/^[wW]\s*/,"").trim() : it.pitToPit;
+    const body = text.split(/\r?\n/)
+      .filter(line => !/^\W*(sku|size|length|pit to pit|waist)\s*:/i.test(line))
+      .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    return [
+      body,
+      "",
+      `Size: ${it.size || "[size]"}`,
+      `Length: ${it.length || "[length]"}`,
+      `${measLabel}: ${measValue || `[${measLabel.toLowerCase()}]`}`,
+      "",
+      `SKU: ${it.sku}`,
+    ].join("\n");
+  };
+
+  /* ── Description prompt ── */
+  const buildDescPrompt = (it, cond, extra, different = false) => {
     const allNotes = [extra, it.notes, it.desc].filter(Boolean).join(" | ") || "";
 
     // Extract colour mentions from description to help Claude override the tag
@@ -5423,16 +5438,11 @@ Match this EXACT format:
 ${it.brand} ${it.colour} ${it.type} 🔥
 [One line about the vibe, era or detail] [emoji]
 
-Size: ${it.size}
-Length: ${it.length || "[length]"}
-${measLabel}: ${measValue || `[${measLabel.toLowerCase()}]`}
-
 [One sentence: material, fit or how to style it] [emoji]
 ${cond} condition.
 
-🏷️ SKU: ${it.sku}
-
 Additional context:
+Size: ${it.size}
 ${colourFromDesc}
 ${colourNote}
 Description/notes: ${allNotes || "none"}
@@ -5445,6 +5455,7 @@ Rules:
 - Max 3 emojis total
 - Under ${wordLimit} words total
 - No hashtags
+- Do not add size, measurement or SKU lines — they are added underneath automatically
 - Return ONLY the description text${different ? "\n- Write a DIFFERENT version with varied wording and emoji choice" : ""}`;
   };
   /* ── Generate ── */
@@ -5487,7 +5498,7 @@ Return exactly this JSON shape:
         }
       });
 
-      const desc = out.description || "";
+      const desc = finishDesc(out.description || "", item);
 
       setGenerated({ ...meta, description: desc });
     } catch (e) {
@@ -5503,7 +5514,7 @@ Return exactly this JSON shape:
     setRegenLoading(true); setError("");
     try {
       const out = await requestDraft({ descPrompt: buildDescPrompt(item, condition, notes, true) });
-      setGenerated(prev => ({ ...prev, description: out.description || prev.description }));
+      setGenerated(prev => ({ ...prev, description: out.description ? finishDesc(out.description, item) : prev.description }));
     } catch (e) {
       setError(e.message);
     }
@@ -10364,7 +10375,7 @@ function OnbStep5() {
         ))}
       </div>
       <div style={{background:"var(--acl)",borderRadius:"var(--r2)",padding:"12px 14px",fontSize:12,color:"var(--tx)",lineHeight:1.6}}>
-        Example: "Levi's Blue Wash Jeans 🔥 — 90s straight leg with that lived-in fade. Excellent condition. 🏷️ SKU: A12"
+        Example: "Levi's Blue Wash Jeans 🔥 — 90s straight leg with that lived-in fade. Excellent condition. SKU: A12"
       </div>
     </div>
   );
