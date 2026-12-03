@@ -3946,6 +3946,8 @@ function ListingsTab({ listings, setListings, stockData, customPlatforms, liveDa
 /* ═══════════════════════════════════════════════════════════════
    SHARED — Column-aware filter system
 ═══════════════════════════════════════════════════════════════ */
+const isIsoDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || "");
+
 function useTableFilters(rows, colDefs) {
   const [filters, setFilters] = useState({});     // { colId: filterValue }
   const [showPanel, setShowPanel] = useState(false);
@@ -3983,6 +3985,15 @@ function useTableFilters(rows, colDefs) {
         if (fv === null || fv === undefined || fv === "") return true;
         // Range filter { min, max }
         if (typeof fv === "object" && !Array.isArray(fv)) {
+          // Date range: compare whole YYYY-MM-DD days (as numbers they would
+          // only compare the year). Rows without a date don't match.
+          if (isIsoDay(fv.min) || isIsoDay(fv.max)) {
+            const day = String(cell ?? "").slice(0, 10);
+            if (!isIsoDay(day)) return false;
+            if (fv.min && day < fv.min) return false;
+            if (fv.max && day > fv.max) return false;
+            return true;
+          }
           const n = parseFloat(cell);
           if (isNaN(n)) return true;
           if (fv.min !== "" && fv.min !== undefined && n < parseFloat(fv.min)) return false;
