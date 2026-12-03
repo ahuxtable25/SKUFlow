@@ -7,7 +7,7 @@ const COLORS = {
 };
 
 /* Founding offer: the first FOUNDING_SPOTS signups. The counter shows the real
-   number from waitlist_count() (see skuflow_waitlist_count.sql) and stays hidden
+   number from waitlist_count() (see skuflow_batch_a.sql) and stays hidden
    if that function isn't available. */
 const FOUNDING_SPOTS = 100;
 
@@ -68,10 +68,11 @@ export default function WaitlistPage() {
         <div style={{ fontSize: 13.5, color: COLORS.txm, marginBottom: 20, lineHeight: 1.6 }}>
           Track stock, listings and profit across every platform.{" "}
           {soldOut ? (
-            <>The 100 founding spots have gone. Join the waitlist and we'll email you at launch. Pro is £17.99. Cancel anytime.</>
+            <>The 100 founding spots have gone. Join the waitlist and get <strong style={{ color: COLORS.ac }}>1 month of Pro free</strong> after
+            launch, then choose Core £7.99, Plus £12.99 or Pro £17.99 a month. Cancel anytime. Export your data anytime.</>
           ) : (
-            <>The first 100 on the waitlist get <strong style={{ color: COLORS.ac }}>Pro free for 2 months</strong>, then{" "}
-            <strong style={{ color: COLORS.ac }}>£6.99/month, locked in</strong>. After launch, Pro is £17.99. Cancel anytime.</>
+            <><strong style={{ color: COLORS.ac }}>The first 100 on the waitlist get Pro free for 2 months, then £7.99/month, locked in:
+            Pro for the price of Core.</strong> After launch, Pro is £17.99. Cancel anytime. Export your data anytime.</>
           )}
         </div>
 
@@ -105,10 +106,10 @@ export default function WaitlistPage() {
               <div style={{ fontSize: 12.5, color: COLORS.txm, lineHeight: 1.6 }}>
                 We'll email you as soon as SKUFlow launches.{" "}
                 {joinedAs === null
-                  ? "The first 100 on the waitlist get Pro free for 2 months, then £6.99/month, locked in."
+                  ? "The first 100 on the waitlist get Pro free for 2 months, then £7.99/month, locked in."
                   : joinedAs < FOUNDING_SPOTS
-                    ? "You've claimed a founding spot: Pro free for 2 months, then £6.99/month, locked in."
-                    : ""}
+                    ? "You've claimed a founding spot: Pro free for 2 months, then £7.99/month, locked in."
+                    : "You'll get 1 month of Pro free after launch."}
               </div>
             </div>
           ) : status === "duplicate" ? (
@@ -151,7 +152,7 @@ export default function WaitlistPage() {
                 }}>Email</label>
                 <input
                   type="email" required value={email} onChange={e => setEmail(e.target.value)}
-                  placeholder="you@company.com"
+                  placeholder="you@email.com"
                   style={{
                     width: "100%", boxSizing: "border-box", background: "#f4f3f0",
                     border: `1px solid ${COLORS.bdd}`, borderRadius: 8, padding: "9px 11px",
@@ -165,11 +166,11 @@ export default function WaitlistPage() {
                 textTransform: "uppercase", letterSpacing: ".4px", cursor: "pointer",
                 opacity: loading ? 0.6 : 1,
               }}>
-                {loading ? "Joining…" : soldOut ? "Join the Waitlist" : "Claim my spot"}
+                {loading ? "Joining…" : soldOut ? "Join the Waitlist" : "Claim my founding spot"}
               </button>
               {spotsLeft > 0 && (
                 <div style={{ textAlign: "center", fontSize: 12, fontWeight: 700, color: COLORS.ac, marginTop: 10 }}>
-                  {spotsLeft} of {FOUNDING_SPOTS} spots left
+                  {spotsLeft} of {FOUNDING_SPOTS} founding spots left
                 </div>
               )}
             </form>

@@ -5341,6 +5341,20 @@ const DRAFTER_DIALECT_INSTR = {
 };
 const DRAFTER_LENGTH_WORDS = { short: 40, medium: 80, detailed: 150 };
 
+/* One request = one draft. /api/claude checks the session, counts the draft
+   against the plan's monthly allowance and picks the model. */
+async function requestDraft(prompts) {
+  const { data: { session } } = await supabase.auth.getSession();
+  const r = await fetch("/api/claude", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session?.access_token || ""}` },
+    body: JSON.stringify(prompts),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `API error ${r.status}`);
+  return data;
+}
+
 function ListingDrafter({ listings, setListings, liveData, tier, onOpenSettings }) {
   const unlisted = useMemo(() => listings.filter(l => !l.sold), [listings]);
   const as = getAS(liveData);
@@ -5438,17 +5452,7 @@ Rules:
     if (!item) return;
     setLoading(true); setError(""); setGenerated(null);
     try {
-      /* Call 1 — JSON metadata */
-      const r1 = await fetch("/api/claude", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "claude-sonnet-5-5",
-          thinking: { type: "between_tools" },
-          max_tokens: 1000,
-          messages: [{
-            role: "user",
-            content: `You are an expert vintage reseller. Generate listing metadata. Respond ONLY with valid JSON — no markdown, no backticks, no preamble.
+      const metaPrompt = `You are an expert vintage reseller. Generate listing metadata. Respond ONLY with valid JSON — no markdown, no backticks, no preamble.
 
 Item: ${item.brand} ${item.type}, Colour: ${item.colour}, Size ${item.size}
 Condition: ${condition}
@@ -5463,16 +5467,10 @@ Style:
 ${styleDirectives}
 
 Return exactly this JSON shape:
-{"title":"${item.brand} ${item.colour} [add: type + size + 2-3 style keywords] max 80 chars total","ebayTitle":"${item.brand} ${item.colour} [add: type + size + style keywords] max 80 chars total","hashtags":"10 relevant hashtags each starting with #","vendooCategory":"best matching Vendoo category string"}`
-          }]
-        })
-      });
-      if (!r1.ok) {
-        const errText = await r1.text();
-        throw new Error(`API error ${r1.status}: ${errText}`);
-      }
-      const d1   = await r1.json();
-      const raw1 = d1.content?.find(c => c.type === "text")?.text?.trim() || "{}";
+{"title":"${item.brand} ${item.colour} [add: type + size + 2-3 style keywords] max 80 chars total","ebayTitle":"${item.brand} ${item.colour} [add: type + size + style keywords] max 80 chars total","hashtags":"10 relevant hashtags each starting with #","vendooCategory":"best matching Vendoo category string"}`;
+
+      const out  = await requestDraft({ metaPrompt, descPrompt: buildDescPrompt(item, condition, notes) });
+      const raw1 = out.meta || "{}";
       let meta = {};
       try { meta = JSON.parse(raw1); } catch (_) {
         const m = raw1.match(/\{[\s\S]*\}/);
@@ -5489,28 +5487,12 @@ Return exactly this JSON shape:
         }
       });
 
-      /* Call 2 — description */
-      const r2 = await fetch("/api/claude", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "claude-sonnet-5-5",
-          thinking: { type: "between_tools" },
-          max_tokens: 400,
-          messages: [{ role: "user", content: buildDescPrompt(item, condition, notes) }]
-        })
-      });
-      if (!r2.ok) {
-        const errText = await r2.text();
-        throw new Error(`API error ${r2.status}: ${errText}`);
-      }
-      const d2  = await r2.json();
-      const desc = d2.content?.find(c => c.type === "text")?.text?.trim() || "";
+      const desc = out.description || "";
 
       setGenerated({ ...meta, description: desc });
     } catch (e) {
       console.error("Drafter error:", e);
-      setError(`Generation failed: ${e.message}`);
+      setError(e.message);
     }
     setLoading(false);
   };
@@ -5518,22 +5500,13 @@ Return exactly this JSON shape:
   /* ── Regen description only ── */
   const regenDesc = async () => {
     if (!item || !generated) return;
-    setRegenLoading(true);
+    setRegenLoading(true); setError("");
     try {
-      const r = await fetch("/api/claude", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "claude-sonnet-5-5",
-          thinking: { type: "between_tools" },
-          max_tokens: 400,
-          messages: [{ role: "user", content: buildDescPrompt(item, condition, notes, true) }]
-        })
-      });
-      const d    = await r.json();
-      const desc = d.content?.find(c => c.type === "text")?.text?.trim() || "";
-      setGenerated(prev => ({ ...prev, description: desc }));
-    } catch (_) {}
+      const out = await requestDraft({ descPrompt: buildDescPrompt(item, condition, notes, true) });
+      setGenerated(prev => ({ ...prev, description: out.description || prev.description }));
+    } catch (e) {
+      setError(e.message);
+    }
     setRegenLoading(false);
   };
 
@@ -9718,6 +9691,7 @@ function STabData({ listings, stockData, setListings, setStockData, handleExport
   return (
     <>
       <SCard icon={<IcoDataMgmt/>} title="Export Data" sub="Downloads JSON + XLSX simultaneously">
+        <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>Export your data anytime</div>
         <div className="s-row">
           <div>
             <div className="s-row-label">Export all data</div>
