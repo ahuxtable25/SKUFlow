@@ -614,6 +614,19 @@ function STh({col,sortCol,sortDir,onSort,children,style,noSort,onResize}) {
 /* ═══════════════════════════════════════════════════════════════
    NAV CONFIG
 ═══════════════════════════════════════════════════════════════ */
+/* ─── PLANS ─── */
+const PLAN_RANK = { core:1, plus:2, pro:3, internal:3 };
+const hasPlan = (tier, min) => (PLAN_RANK[tier] || 1) >= PLAN_RANK[min];
+/* Plan limits count unsold listings only; sold history is never counted. */
+const countUnsold = (listings) => listings.reduce((n, l) => n + (l.sold ? 0 : 1), 0);
+const roomMessage = (adding, listings, limit) =>
+  `That would add ${adding} listing${adding !== 1 ? "s" : ""}, but your plan has room for ` +
+  `${Math.max(0, limit - countUnsold(listings))} more unsold. See Settings → Billing.`;
+/* Monthly Drafter allowance. The server enforces it (skuflow_batch_a.sql). */
+const DRAFT_LIMITS = { core:20, plus:50, pro:1000 };
+/* Screens that need more than Core */
+const VIEW_PLAN = { movement:"plus", growth:"plus" };
+
 const NAV = [
   {id:"dashboard",   label:"Dashboard",      icon:"⊞", group:"Overview" },
   {id:"stock",       label:"Stock",          icon:"◫", group:"Overview" },
@@ -668,11 +681,12 @@ const IcoPlat       = () => <svg width="15" height="15" viewBox="0 0 24 24" fill
 const IcoGoals      = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>;
 const IcoDataMgmt   = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>;
 
-function NavItem({ label, icon, active, onClick }) {
+function NavItem({ label, icon, active, onClick, badge }) {
   return (
     <div className={`nav-item2${active ? " active" : ""}`} onClick={onClick}>
       <span className="nav-icon2">{icon}</span>
       <span style={{flex:1}}>{label}</span>
+      {badge && <span className="pro-badge">{badge}</span>}
     </div>
   );
 }
@@ -1602,7 +1616,7 @@ function ColPanel({ cols, setCols, onClose }) {
 /* ═══════════════════════════════════════════════════════════════
    STOCK — Edit Stock Drawer (click any row)
 ═══════════════════════════════════════════════════════════════ */
-function EditStockDrawer({ stock, derived, onSave, onDelete, onClose, onAddListings, listings, stockData }) {
+function EditStockDrawer({ stock, derived, onSave, onDelete, onClose, onAddListings, listings, stockData, canRestock }) {
   const [form, setForm] = useState({ ...stock });
   const [totalPaid, setTotalPaid] = useState(
     stock.costPer && stock.sellable
@@ -1720,10 +1734,12 @@ function EditStockDrawer({ stock, derived, onSave, onDelete, onClose, onAddListi
             )}
           </div>
           <div className="fr2">
-            <label className="fchk">
-              <input type="checkbox" checked={!!form.restock} onChange={e => set("restock", e.target.checked)} />
-              Flag for restock
-            </label>
+            {canRestock && (
+              <label className="fchk">
+                <input type="checkbox" checked={!!form.restock} onChange={e => set("restock", e.target.checked)} />
+                Flag for restock
+              </label>
+            )}
             <label className="fchk">
               <input type="checkbox" checked={!!form.imported} onChange={e => set("imported", e.target.checked)} />
               Imported to listings
@@ -1871,7 +1887,7 @@ function EditStockDrawer({ stock, derived, onSave, onDelete, onClose, onAddListi
 /* ═══════════════════════════════════════════════════════════════
    STOCK — Add Stock Modal
 ═══════════════════════════════════════════════════════════════ */
-function AddStockModal({ stockData, onAdd, onClose, as }) {
+function AddStockModal({ stockData, onAdd, onClose, as, canRestock }) {
   const nextBsku = getNextBundleSku(stockData, as);
   const [form, setForm] = useState({
     name:"", website:"", seller:"",
@@ -2023,10 +2039,12 @@ function AddStockModal({ stockData, onAdd, onClose, as }) {
               </div>
             )}
           </div>
-          <label className="fchk">
-            <input type="checkbox" checked={form.restock} onChange={e => set("restock", e.target.checked)} />
-            Flag for restock when depleted
-          </label>
+          {canRestock && (
+            <label className="fchk">
+              <input type="checkbox" checked={form.restock} onChange={e => set("restock", e.target.checked)} />
+              Flag for restock when depleted
+            </label>
+          )}
         </div>
         <div className="mf">
           <button className="btn btn-o btn-sm" onClick={onClose}>Cancel</button>
@@ -2040,10 +2058,18 @@ function AddStockModal({ stockData, onAdd, onClose, as }) {
 /* ═══════════════════════════════════════════════════════════════
    STOCK — Import Modal
 ═══════════════════════════════════════════════════════════════ */
-function ImportModal({ stockData, onClose }) {
-  const pending = stockData.filter(s => !s.imported);
-  const totalItems = pending.reduce((a,s) => a+s.sellable, 0);
+function ImportModal({ stockData, listings, roomLeft, onConfirm, onClose }) {
+  // Only create what a batch is still missing, so nothing is duplicated
+  const have = (s) => {
+    const shared = stockData.filter(x => x.bundleSku === s.bundleSku).length > 1;
+    return listings.filter(l => l.bundleSku === s.bundleSku && (!shared || l.name === s.name)).length;
+  };
+  const plan = stockData.filter(s => !s.imported)
+    .map(s => ({ stock: s, count: Math.max(0, (+s.sellable || 0) - have(s)) }));
+  const pending = plan;
+  const totalItems = plan.reduce((a, x) => a + x.count, 0);
   const alreadyDone = stockData.filter(s => s.imported).length;
+  const tooMany = totalItems > roomLeft;
   return (
     <div className="overlay">
       <div className="modal">
@@ -2064,6 +2090,11 @@ function ImportModal({ stockData, onClose }) {
               <div style={{background:"var(--gnl)",border:"1px solid rgba(31,92,53,.2)",borderRadius:"var(--r)",padding:"9px 12px",marginBottom:12,fontSize:12,color:"var(--gn)",fontWeight:700}}>
                 ✓ {totalItems} listing rows will be created from {pending.length} batch{pending.length!==1?"es":""}
               </div>
+              {tooMany && (
+                <div style={{color:"var(--ac)",fontSize:12,fontWeight:700,marginBottom:12}}>
+                  Your plan has room for {roomLeft} more unsold listings. Upgrade in Settings → Billing, or add listings batch by batch.
+                </div>
+              )}
               <div className="tw">
                 <table className="tbl">
                   <thead>
@@ -2071,16 +2102,18 @@ function ImportModal({ stockData, onClose }) {
                       <th className="no-sort">Bundle</th>
                       <th className="no-sort">Name</th>
                       <th className="no-sort">Pieces</th>
+                      <th className="no-sort">To create</th>
                       <th className="no-sort">Cost/pc</th>
                       <th className="no-sort">Total</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {pending.map(s => (
+                    {pending.map(({ stock: s, count }) => (
                       <tr key={`${s.bundleSku}-${s.name}`}>
                         <td><span className="bsku">{s.bundleSku}</span></td>
                         <td style={{fontWeight:600,fontSize:11,whiteSpace:"normal",wordBreak:"break-word",maxWidth:200}}>{s.name}</td>
                         <td style={{textAlign:"center"}}>{s.sellable}</td>
+                        <td style={{textAlign:"center",fontWeight:700}}>{count}</td>
                         <td>{fmt(s.costPer)}</td>
                         <td style={{fontWeight:700}}>{fmt(s.sellable*s.costPer)}</td>
                       </tr>
@@ -2094,7 +2127,9 @@ function ImportModal({ stockData, onClose }) {
         <div className="mf">
           <button className="btn btn-o btn-sm" onClick={onClose}>Cancel</button>
           {pending.length > 0 && (
-            <button className="btn btn-p btn-sm" onClick={onClose}>Confirm Import →</button>
+            <button className="btn btn-p btn-sm" onClick={()=>onConfirm(plan)} disabled={tooMany}>
+              {totalItems ? "Confirm Import →" : "Mark as imported"}
+            </button>
           )}
         </div>
       </div>
@@ -2183,9 +2218,10 @@ function exportStockForSheets(stockData) {
   a.click();
 }
 
-function StockTab({ stockData, setStockData, listings, setListings, liveData, hardSave }) {
+function StockTab({ stockData, setStockData, listings, setListings, liveData, hardSave, tier, listingLimit }) {
   const as = getAS(liveData);
-  const [cols,         setCols]        = useState(STOCK_COLS);
+  const canRestock = hasPlan(tier, "plus");
+  const [cols,         setCols]        = useState(() => STOCK_COLS.filter(c => canRestock || c.id !== "restock"));
   const [showColPanel, setShowColPanel]= useState(false);
   const [showAdd,      setShowAdd]     = useState(false);
   const [showImport,   setShowImport]  = useState(false);
@@ -2296,9 +2332,10 @@ function StockTab({ stockData, setStockData, listings, setListings, liveData, ha
     }
   };
 
-  const handleAutoImport = (stock, count) => {
-    const { prefix, sep, next } = getNextItemSku(listings, as);
-    const stubs = Array.from({length:count},(_,i)=>({
+  /* Blank listings for a bundle, numbered after the ones in `existing` */
+  const makeStubs = (existing, stock, count) => {
+    const { prefix, sep, next } = getNextItemSku(existing, as);
+    return Array.from({length:count},(_,i)=>({
       bundleSku:  stock.bundleSku,
       name:       stock.name,
       brand:      stock.brand  || "",
@@ -2319,14 +2356,28 @@ function StockTab({ stockData, setStockData, listings, setListings, liveData, ha
       platformDates: {},
       notes:      "",
     }));
-    setListings(prev => [...prev, ...stubs]);
-    setStockData(prev => prev.map(s =>
-      s.bundleSku === stock.bundleSku && s.name === stock.name
-        ? { ...s, imported: true }
-        : s
-    ));
+  };
+  const roomLeft = listingLimit ? Math.max(0, listingLimit - countUnsold(listings)) : Infinity;
+  const markImported = (bundles) => {
+    const keys = new Set(bundles.map(b => `${b.bundleSku}|${b.name}`));
+    setStockData(prev => prev.map(s => keys.has(`${s.bundleSku}|${s.name}`) ? { ...s, imported: true } : s));
+  };
+  const handleAutoImport = (stock, count) => {
+    if (count > roomLeft) { alert(roomMessage(count, listings, listingLimit)); return; }
+    setListings(prev => [...prev, ...makeStubs(prev, stock, count)]);
+    markImported([stock]);
     setEditStock(null);
     alert(`✓ Created ${count} listing stub${count!==1?"s":""} for ${stock.bundleSku}. Go to Listings tab to fill in colour/size/description.`);
+  };
+  /* "Import from Stock": create the listings each batch is still missing */
+  const handleBulkImport = (plan) => {
+    const total = plan.reduce((a, x) => a + x.count, 0);
+    if (total > roomLeft) return;
+    let all = listings;
+    plan.forEach(({ stock, count }) => { all = [...all, ...makeStubs(all, stock, count)]; });
+    if (total) setListings(all);
+    markImported(plan.map(x => x.stock));
+    setShowImport(false);
   };
 
   /* Summary KPIs */
@@ -2338,13 +2389,13 @@ function StockTab({ stockData, setStockData, listings, setListings, liveData, ha
 
   return (
     <div>
-      {showAdd    && <AddStockModal stockData={stockData} onAdd={handleAddStock}  onClose={()=>setShowAdd(false)} as={as} />}
-      {showImport && <ImportModal   stockData={stockData} onClose={()=>setShowImport(false)} />}
+      {showAdd    && <AddStockModal stockData={stockData} onAdd={handleAddStock}  onClose={()=>setShowAdd(false)} as={as} canRestock={canRestock} />}
+      {showImport && <ImportModal   stockData={stockData} listings={listings} roomLeft={roomLeft} onConfirm={handleBulkImport} onClose={()=>setShowImport(false)} />}
       {editStock  && <EditStockDrawer
         stock={editStock}
         derived={filtered.find(s=>s.bundleSku===editStock.bundleSku&&s.name===editStock.name)||editStock}
         onSave={handleSaveStock} onDelete={handleDeleteStock} onClose={()=>setEditStock(null)}
-        onAddListings={handleAutoImport} listings={listings} stockData={stockData} />}
+        onAddListings={handleAutoImport} listings={listings} stockData={stockData} canRestock={canRestock} />}
 
       {/* Summary KPIs */}
       <div className="kg kg4" style={{marginBottom:14}}>
@@ -2374,11 +2425,13 @@ function StockTab({ stockData, setStockData, listings, setListings, liveData, ha
           <option value="All">All Websites</option>
           {WEBSITES.map(w => <option key={w}>{w}</option>)}
         </select>
-        <select className="fs" value={restockFilter} onChange={e => setRestockFilter(e.target.value)}>
-          <option value="All">All Batches</option>
-          <option value="Restock">Restock flagged</option>
-          <option value="No restock">No restock</option>
-        </select>
+        {canRestock && (
+          <select className="fs" value={restockFilter} onChange={e => setRestockFilter(e.target.value)}>
+            <option value="All">All Batches</option>
+            <option value="Restock">Restock flagged</option>
+            <option value="No restock">No restock</option>
+          </select>
+        )}
       </div>
 
       {/* Action bar — second row */}
@@ -3501,6 +3554,18 @@ function EmptyState({ icon, title, sub, action, positive }) {
   );
 }
 
+/* Shown in place of a screen the current plan doesn't include */
+function PlanLocked({ title, plan, onUpgrade }) {
+  return (
+    <div className="tw">
+      <EmptyState icon={<IcoFilter size={22}/>}
+        title={`${title} is on ${plan === "pro" ? "Pro" : "Plus and Pro"}`}
+        sub="Your data is kept. Upgrade to open this screen."
+        action={{ label:"See plans →", onClick:onUpgrade }} />
+    </div>
+  );
+}
+
 function ListingLimitBanner({ listingCount, limit, tier, onUpgrade }) {
   if (!limit || !isFinite(limit)) return null;
   const pct = Math.round((listingCount / limit) * 100);
@@ -3514,8 +3579,8 @@ function ListingLimitBanner({ listingCount, limit, tier, onUpgrade }) {
       </svg>
       <span>
         {atLimit
-          ? `You've reached your ${tier} plan limit of ${limit} listings. `
-          : `${listingCount} of ${limit} listings used (${pct}%). `}
+          ? `You've reached your ${TIER_PRICING[tier]?.name || tier} plan limit of ${limit} unsold listings. `
+          : `${listingCount} of ${limit} unsold listings used (${pct}%). `}
         <strong style={{cursor:"pointer",textDecoration:"underline"}} onClick={onUpgrade}>
           {atLimit ? "Upgrade to add more →" : "Upgrade your plan →"}
         </strong>
@@ -3717,7 +3782,7 @@ function ListingsTab({ listings, setListings, stockData, customPlatforms, liveDa
         />
       )}
 
-      <ListingLimitBanner listingCount={listings.length} limit={listingLimit} tier={tier} onUpgrade={onUpgrade} />
+      <ListingLimitBanner listingCount={countUnsold(listings)} limit={listingLimit} tier={tier} onUpgrade={onUpgrade} />
 
       {/* ── Controls row above tabs ── */}
       <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:7,marginBottom:8}}>
@@ -3728,8 +3793,8 @@ function ListingsTab({ listings, setListings, stockData, customPlatforms, liveDa
           )}
         </div>
         <button className="btn btn-p btn-sm" onClick={()=>setShowAdd(true)}
-          disabled={listingLimit && isFinite(listingLimit) && listings.length >= listingLimit}
-          title={listingLimit && isFinite(listingLimit) && listings.length >= listingLimit ? "Upgrade your plan to add more listings." : undefined}>
+          disabled={!!listingLimit && countUnsold(listings) >= listingLimit}
+          title={listingLimit && countUnsold(listings) >= listingLimit ? "Upgrade your plan to add more listings." : undefined}>
           + Add Listing
         </button>
       </div>
@@ -4628,9 +4693,12 @@ function CrossListTab({ listings, visiblePlats }) {
   );
 }
 
-function ListingDataTab({ listings, liveData }) {
-  const [toListCols, setToListCols]   = useState(ACTIVE_COLS);
-  const [activeCols, setActiveCols]   = useState(ACTIVE_COLS);
+function ListingDataTab({ listings, liveData, tier, onUpgrade }) {
+  const showTags  = hasPlan(tier, "plus");
+  const showCross = hasPlan(tier, "pro");
+  const startCols = () => ACTIVE_COLS.filter(c => showTags || c.id !== "tag");
+  const [toListCols, setToListCols]   = useState(startCols);
+  const [activeCols, setActiveCols]   = useState(startCols);
   const [showToListCP,  setShowToListCP]  = useState(false);
   const [showActiveCP,  setShowActiveCP]  = useState(false);
   const [ldTab,         setLdTab]         = useState("tolist"); // "tolist" | "active" | "crosslist"
@@ -4782,9 +4850,11 @@ function ListingDataTab({ listings, liveData }) {
         </div>
         <div className={`tab ${ldTab==="crosslist"?"active":""}`} onClick={()=>setLdTab("crosslist")}>
           Cross-List
-          <span className={`tc${ldTab!=="crosslist"&&crossNeedsCount>0?" tc-ret":""}`}>
-            {crossNeedsCount}
-          </span>
+          {showCross ? (
+            <span className={`tc${ldTab!=="crosslist"&&crossNeedsCount>0?" tc-ret":""}`}>
+              {crossNeedsCount}
+            </span>
+          ) : <span className="pro-badge" style={{marginLeft:6}}>Pro</span>}
         </div>
       </div>
 
@@ -4792,7 +4862,8 @@ function ListingDataTab({ listings, liveData }) {
       {ldTab === "tolist" && (
         <>
           {/* Breakdowns */}
-          <div className="ld-grid" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:11,marginBottom:4}}>
+          <div className="ld-grid" style={{display:"grid",gridTemplateColumns:showTags?"1fr 1fr":"1fr",gap:11,marginBottom:4}}>
+            {showTags && (
             <div className="sc">
               <div className="st" style={{marginBottom:8}}>To Be Listed by Mover Tag</div>
               {[["FAST","mt-f"],["MEDIUM","mt-m"],["SLOW","mt-s"],["NEW","mt-n"],["UNKNOWN","mt-u"],["DEAD","mt-d"]].map(([tag,cls])=>(
@@ -4802,6 +4873,7 @@ function ListingDataTab({ listings, liveData }) {
                 </div>
               ))}
             </div>
+            )}
             <div className="sc">
               <div className="st" style={{marginBottom:8}}>To Be Listed by Bundle</div>
               {byNameSku(toBeListed).length===0
@@ -4832,7 +4904,8 @@ function ListingDataTab({ listings, liveData }) {
       {ldTab === "active" && (
         <>
           {/* Breakdowns */}
-          <div className="ld-grid" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:11,marginBottom:4}}>
+          <div className="ld-grid" style={{display:"grid",gridTemplateColumns:showTags?"1fr 1fr":"1fr",gap:11,marginBottom:4}}>
+            {showTags && (
             <div className="sc">
               <div className="st" style={{marginBottom:8}}>Active by Mover Tag</div>
               {[["FAST","mt-f"],["MEDIUM","mt-m"],["SLOW","mt-s"],["NEW","mt-n"],["UNKNOWN","mt-u"],["DEAD","mt-d"]].map(([tag,cls])=>(
@@ -4842,6 +4915,7 @@ function ListingDataTab({ listings, liveData }) {
                 </div>
               ))}
             </div>
+            )}
             <div className="sc">
               <div className="st" style={{marginBottom:8}}>Active by Bundle</div>
               {byNameSku(active).length===0
@@ -4869,8 +4943,9 @@ function ListingDataTab({ listings, liveData }) {
       )}
 
       {/* Cross-List tab */}
-      {ldTab === "crosslist" && (
-        <CrossListTab listings={listings} visiblePlats={crossListPlats} />
+      {ldTab === "crosslist" && (showCross
+        ? <CrossListTab listings={listings} visiblePlats={crossListPlats} />
+        : <PlanLocked title="Cross-List Tracker" plan="pro" onUpgrade={onUpgrade} />
       )}
     </div>
   );
@@ -5474,31 +5549,51 @@ async function requestDraft(prompts) {
     body: JSON.stringify(prompts),
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `API error ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(data.error || `API error ${r.status}`), { code: data.code, limit: data.limit });
   return data;
 }
 
-function ListingDrafter({ listings, setListings, liveData, tier, onOpenSettings }) {
+/* The month drafts are counted against (UK time, matching the database) */
+const draftMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone:"Europe/London" }).format(new Date()).slice(0, 7) + "-01";
+
+function ListingDrafter({ listings, setListings, liveData, tier, onOpenSettings, onUpgrade }) {
   const unlisted = useMemo(() => listings.filter(l => !l.sold), [listings]);
   const as = getAS(liveData);
-  const isProOrInternal = ["pro","internal"].includes(tier);
+  const isProOrInternal = hasPlan(tier, "pro");
   // Raw (unmerged) check — DEFAULT_APP_SETTINGS gives drafterTone a default,
   // so we look at the actual saved value to know if the user has ever visited
   // Settings → Platforms → Listing Drafter Config.
   const drafterConfigured = liveData?.appSettings?.drafterTone !== undefined;
 
+  /* ── Drafts used this month (null until known; internal is unlimited) ── */
+  const [drafts, setDrafts] = useState(null);
+  useEffect(() => {
+    if (tier === "internal") return;
+    supabase.from("draft_log").select("id", { count:"exact", head:true }).eq("month", draftMonth())
+      .then(({ count, error }) => {
+        if (!error && typeof count === "number") setDrafts({ used: count, limit: DRAFT_LIMITS[tier] || DRAFT_LIMITS.core });
+      });
+  }, [tier]);
+  const draftsLeft = drafts ? Math.max(0, drafts.limit - drafts.used) : null;
+  const outOfDrafts = draftsLeft === 0;
+  const noteUsage = (d) => { if (d && d.limit != null) setDrafts({ used: d.used, limit: d.limit }); };
+  const noteLimit = (e) => { if (e.code === "draft_limit") setDrafts({ used: e.limit, limit: e.limit }); };
+
+  // Custom tone and style are Pro; other plans draft in the standard style
+  const style = isProOrInternal ? as : DEFAULT_APP_SETTINGS;
+
   /* ── Style directives from Settings → Platforms → Listing Drafter Config (Pro) ── */
   const styleDirectives = useMemo(() => {
     const lines = [
-      DRAFTER_TONE_INSTR[as.drafterTone] || DRAFTER_TONE_INSTR.casual,
-      DRAFTER_DIALECT_INSTR[as.drafterDialect] || DRAFTER_DIALECT_INSTR.uk,
+      DRAFTER_TONE_INSTR[style.drafterTone] || DRAFTER_TONE_INSTR.casual,
+      DRAFTER_DIALECT_INSTR[style.drafterDialect] || DRAFTER_DIALECT_INSTR.uk,
     ];
-    if (as.alwaysInclude?.trim()) lines.push(`Always include: ${as.alwaysInclude.trim()}`);
-    if (as.neverInclude?.trim())  lines.push(`Never include or mention: ${as.neverInclude.trim()}`);
-    if (as.brandVoice?.trim())    lines.push(`Brand voice notes: ${as.brandVoice.trim()}`);
+    if (style.alwaysInclude?.trim()) lines.push(`Always include: ${style.alwaysInclude.trim()}`);
+    if (style.neverInclude?.trim())  lines.push(`Never include or mention: ${style.neverInclude.trim()}`);
+    if (style.brandVoice?.trim())    lines.push(`Brand voice notes: ${style.brandVoice.trim()}`);
     return lines.join("\n");
-  }, [as.drafterTone, as.drafterDialect, as.alwaysInclude, as.neverInclude, as.brandVoice]);
-  const wordLimit = DRAFTER_LENGTH_WORDS[as.drafterLength] || 80;
+  }, [style.drafterTone, style.drafterDialect, style.alwaysInclude, style.neverInclude, style.brandVoice]);
+  const wordLimit = DRAFTER_LENGTH_WORDS[style.drafterLength] || 80;
 
   const [selSku,      setSelSku]      = useState("");
   const [drafterSearch,setDrafterSearch]= useState("");
@@ -5624,8 +5719,10 @@ Return exactly this JSON shape:
       const desc = finishDesc(out.description || "", item);
 
       setGenerated({ ...meta, description: desc });
+      noteUsage(out.drafts);
     } catch (e) {
       console.error("Drafter error:", e);
+      noteLimit(e);
       setError(e.message);
     }
     setLoading(false);
@@ -5638,7 +5735,9 @@ Return exactly this JSON shape:
     try {
       const out = await requestDraft({ descPrompt: buildDescPrompt(item, condition, notes, true) });
       setGenerated(prev => ({ ...prev, description: out.description ? finishDesc(out.description, item) : prev.description }));
+      noteUsage(out.drafts);
     } catch (e) {
+      noteLimit(e);
       setError(e.message);
     }
     setRegenLoading(false);
@@ -5709,6 +5808,21 @@ Return exactly this JSON shape:
         then generate. Each field has its own copy button. The description matches your Depop style
         with measurements and SKU. Export a Vendoo CSV to cross-list.
       </div>
+
+      {tier === "internal" ? null : drafts && (
+        <div className={`limit-banner drafts-left${outOfDrafts ? " limit-banner-full" : ""}`}>
+          <span>
+            {outOfDrafts
+              ? `You've used all ${drafts.limit.toLocaleString()} drafts for this month. They reset on the 1st. `
+              : tier === "pro"
+                ? `Unlimited drafts (fair use ${drafts.limit.toLocaleString()} a month) · ${draftsLeft.toLocaleString()} left this month`
+                : `${draftsLeft} of ${drafts.limit} drafts left this month`}
+            {outOfDrafts && tier !== "pro" && (
+              <strong style={{cursor:"pointer",textDecoration:"underline"}} onClick={onUpgrade}>Upgrade for more →</strong>
+            )}
+          </span>
+        </div>
+      )}
 
       <div className="draft-grid">
         {/* ── Left panel — inputs ── */}
@@ -5885,7 +5999,7 @@ Return exactly this JSON shape:
                 className="btn btn-p"
                 style={{ marginTop:14, width:"100%", justifyContent:"center" }}
                 onClick={generate}
-                disabled={loading}
+                disabled={loading || outOfDrafts}
               >
                 {loading
                   ? <><span className="spin" />&nbsp;Generating…</>
@@ -5938,7 +6052,7 @@ Return exactly this JSON shape:
                   <div style={{ display:"flex", gap:6 }}>
                     <button className="copy-btn"
                       onClick={regenDesc}
-                      disabled={regenLoading}
+                      disabled={regenLoading || outOfDrafts}
                       style={{ color: regenLoading ? "var(--txd)" : undefined }}
                     >
                       {regenLoading ? "…" : "↺ Regen"}
@@ -5961,7 +6075,7 @@ Return exactly this JSON shape:
                 <button className="btn btn-o btn-sm" onClick={() => { setGenerated(null); setError(""); }}>
                   Start Over
                 </button>
-                <button className="btn btn-o btn-sm" onClick={generate} disabled={loading}>
+                <button className="btn btn-o btn-sm" onClick={generate} disabled={loading || outOfDrafts}>
                   ↺ Regenerate All
                 </button>
               </div>
@@ -7331,7 +7445,7 @@ function Dashboard({ listings, stockData, weeklyGoal: wgProp, setWeeklyGoal, mon
         ))}
       </div>
 
-      <ListingLimitBanner listingCount={listings.length} limit={listingLimit} tier={tier} onUpgrade={onUpgrade} />
+      <ListingLimitBanner listingCount={countUnsold(listings)} limit={listingLimit} tier={tier} onUpgrade={onUpgrade} />
 
       {/* Goal cards */}
       <div className="two-col" style={{marginBottom:16}}>
@@ -7379,7 +7493,7 @@ function Dashboard({ listings, stockData, weeklyGoal: wgProp, setWeeklyGoal, mon
 ═══════════════════════════════════════════════════════════════ */
 function LiveData({ listings, stockData, liveData, setLiveData, customPlatforms }) {
   const set = (k, v) => setLiveData(prev => ({ ...prev, [k]: v }));
-  const { vinted="", withdrawn="", ebayBal="", ebayPend="", depopPend="", vintedPend="", whatnotPend="", globalNotes="" } = liveData;
+  const { vinted="", withdrawn="", ebayBal="", globalNotes="" } = liveData;
 
 
   // Notify 45s after notes stop changing
@@ -7401,9 +7515,7 @@ function LiveData({ listings, stockData, liveData, setLiveData, customPlatforms 
   }, [globalNotes]);
 
   const v=+vinted||0, w=+withdrawn||0, eb=+ebayBal||0;
-  const ep=+ebayPend||0, dp=+depopPend||0, vp=+vintedPend||0, wp=+whatnotPend||0;
   const total  = v+w+eb;
-  const totalP = total+ep+dp+vp+wp;
 
   const sold    = listings.filter(l => l.sold);
   const active  = listings.filter(l => l.listed && !l.sold);
@@ -7450,18 +7562,11 @@ function LiveData({ listings, stockData, liveData, setLiveData, customPlatforms 
             <input className="ei" placeholder="£0.00" inputMode="decimal" type="text" pattern="[0-9.]*" value={ebayBal} onChange={e=>set("ebayBal",e.target.value)} />
           </div>
           <div className="lr">
-            <span className="ll">Withdrawn / Monzo Pot</span>
+            <span className="ll">Withdrawn</span>
             <input className="ei" placeholder="£0.00" inputMode="decimal" type="text" pattern="[0-9.]*" value={withdrawn} onChange={e=>set("withdrawn",e.target.value)} />
           </div>
 
           <div className="lr tot"><span className="ll b">Total Cash</span><span className="lv gn">{fmt(total)}</span></div>
-
-          <div style={{fontSize:10,fontWeight:700,textTransform:"uppercase",letterSpacing:".5px",color:"var(--txm)",margin:"11px 0 5px"}}>Pending Payouts</div>
-          <div className="lr"><span className="ll">eBay</span><input className="ei" placeholder="£0.00" inputMode="decimal" type="text" pattern="[0-9.]*" value={ebayPend} onChange={e=>set("ebayPend",e.target.value)} /></div>
-          <div className="lr"><span className="ll">Depop</span><input className="ei" placeholder="£0.00" inputMode="decimal" type="text" pattern="[0-9.]*" value={depopPend} onChange={e=>set("depopPend",e.target.value)} /></div>
-          <div className="lr"><span className="ll">Vinted</span><input className="ei" placeholder="£0.00" inputMode="decimal" type="text" pattern="[0-9.]*" value={vintedPend} onChange={e=>set("vintedPend",e.target.value)} /></div>
-          <div className="lr"><span className="ll">Whatnot</span><input className="ei" placeholder="£0.00" inputMode="decimal" type="text" pattern="[0-9.]*" value={whatnotPend} onChange={e=>set("whatnotPend",e.target.value)} /></div>
-          <div className="lr tot"><span className="ll b">Total + Pending</span><span className="lv gn">{fmt(totalP)}</span></div>
 
           <div style={{fontSize:10,fontWeight:700,textTransform:"uppercase",letterSpacing:".5px",color:"var(--txm)",margin:"11px 0 7px"}}>Cash Breakdown</div>
           <div className="pct-g">
@@ -7752,8 +7857,12 @@ function InfoTip({ children }) {
   );
 }
 
-function Analytics({ listings, stockData, customPlatforms: cpArg, liveData }) {
-  const [slowCols,    setSlowCols]   = useState(SLOW_COLS);
+function Analytics({ listings, stockData, customPlatforms: cpArg, liveData, tier }) {
+  // Every plan gets Slow Movers; velocity tags from Plus; the rest is Pro
+  const showTags = hasPlan(tier, "plus");
+  const fullView = hasPlan(tier, "pro");
+  const slowDays = +getAS(liveData).slowMoverDays || 14;
+  const [slowCols,    setSlowCols]   = useState(() => SLOW_COLS.filter(c => showTags || c.id !== "tag"));
   const [showSlowCP,  setShowSlowCP] = useState(false);
   const [slowSortCol, setSlowSortCol]= useState("daysLive");
   const [slowSortDir, setSlowSortDir]= useState("desc");
@@ -7838,8 +7947,8 @@ function Analytics({ listings, stockData, customPlatforms: cpArg, liveData }) {
       daysLive: Math.max(0,Math.floor((new Date(TODAY)-new Date(l.dayListed))/86400000)),
       tag: getTag(l.name,l.type,l.brand,listings),
     }))
-    .filter(l => l.daysLive >= (getAS(liveData).slowMoverDays||14)),
-  [listings]);
+    .filter(l => l.daysLive >= slowDays),
+  [listings, slowDays]);
 
   const slowF = useTableFilters(slowRaw, slowCols);
   const slowSorted = useMemo(() => {
@@ -7878,13 +7987,14 @@ function Analytics({ listings, stockData, customPlatforms: cpArg, liveData }) {
     return (
       <div className="tw">
         <EmptyState icon={<IcoAnalytics size={22}/>} title="Not enough data yet"
-          sub="Analytics will populate once you have listings and sales." />
+          sub="This will populate once you have listings and sales." />
       </div>
     );
   }
 
   return (
     <div>
+      {fullView && (<>
       {/* ── RESTOCK INTELLIGENCE ── */}
       <div className="sh" style={{marginBottom:8}}>
         <div className="st">Restock Intelligence
@@ -8063,10 +8173,12 @@ function Analytics({ listings, stockData, customPlatforms: cpArg, liveData }) {
         </div>
       </div>
 
+      </>)}
+
       {/* ── SLOW MOVERS ── */}
       <div style={{marginTop:14}}>
         <div className="sh">
-          <div className="st">Slow Movers — 14+ Days Unsold
+          <div className="st">Slow Movers — {slowDays}+ Days Unsold
             <span className="ss" style={{marginLeft:6}}>{slowSorted.length} item{slowSorted.length!==1?"s":""}</span>
           </div>
         </div>
@@ -8102,7 +8214,7 @@ function Analytics({ listings, stockData, customPlatforms: cpArg, liveData }) {
             <tbody>
               {slowSorted.length===0?(
                 <tr><td colSpan={visSlow.length} style={{textAlign:"center",padding:26,color:"var(--txd)"}}>
-                  {slowRaw.length===0?"No listings have been unsold for 14+ days. 🎉":"No items match filters."}
+                  {slowRaw.length===0?`No listings have been unsold for ${slowDays}+ days. 🎉`:"No items match filters."}
                 </td></tr>
               ):slowSorted.map(l=>(
                 <tr key={l.sku}>{visSlow.map(c=><td key={c.id}>{renderSlowCell(c.id,l)}</td>)}</tr>
@@ -9045,7 +9157,7 @@ function SGolInput({ label, value, onChange, currency }) {
   );
 }
 
-function SCard({ icon, title, sub, children, proOnly, tier }) {
+function SCard({ icon, title, sub, children, proOnly, tier, onUpgrade }) {
   const locked = proOnly && !["pro","internal"].includes(tier);
   return (
     <div className={`s-card${locked ? " s-card-locked" : ""}`}>
@@ -9060,7 +9172,7 @@ function SCard({ icon, title, sub, children, proOnly, tier }) {
       <div className="s-card-body">
         {locked
           ? <div style={{fontSize:12,color:"var(--txm)",padding:"4px 0"}}>
-              Available on Pro plan. <span style={{color:"var(--ac)",fontWeight:600,cursor:"pointer"}}>Upgrade →</span>
+              Available on Pro plan. <span style={{color:"var(--ac)",fontWeight:600,cursor:"pointer"}} onClick={onUpgrade}>Upgrade →</span>
             </div>
           : children
         }
@@ -9069,7 +9181,56 @@ function SCard({ icon, title, sub, children, proOnly, tier }) {
   );
 }
 
-function STabAccount({ profile, setProfile, workspace, setWorkspace, workspaceId, onLogout }) {
+/* Permanently removes the account; the server does the deleting */
+function DeleteAccountCard({ onLogout }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  const remove = async () => {
+    setBusy(true); setMsg("");
+    try {
+      const r = await fetch("/api/delete-account", {
+        method:"POST", headers: await apiHeaders(), body: JSON.stringify({ confirm:"DELETE" }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
+      try { localStorage.removeItem("sf_livedata"); } catch (_) {}
+      alert("Your account has been deleted.");
+      await onLogout();
+    } catch (e) {
+      setMsg(e.message); setBusy(false);
+    }
+  };
+
+  return (
+    <SCard icon={<IcoUser/>} title="Delete account">
+      <div style={{fontSize:12,color:"var(--txm)",marginBottom:10,lineHeight:1.6}}>
+        Permanently deletes your listings, stock, history and sign-in. This can't be undone, so export your data first.
+      </div>
+      {!open ? (
+        <button className="btn btn-o btn-sm" style={{color:"var(--rd)",borderColor:"var(--rd)"}} onClick={()=>setOpen(true)}>
+          Delete account
+        </button>
+      ) : (
+        <>
+          <div style={{fontSize:12,color:"var(--tx)",marginBottom:6}}>Type <strong>DELETE</strong> to confirm.</div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+            <input className="finp" style={{width:140}} value={typed} onChange={e=>setTyped(e.target.value)} aria-label="Type DELETE to confirm" />
+            <button className="btn btn-p btn-sm" disabled={typed !== "DELETE" || busy} onClick={remove}>
+              {busy ? "Deleting…" : "Permanently delete"}
+            </button>
+            <button className="btn btn-o btn-sm" disabled={busy} onClick={()=>{ setOpen(false); setTyped(""); setMsg(""); }}>Cancel</button>
+          </div>
+          {msg && <div style={{fontSize:11.5,color:"var(--ac)",marginTop:8}}>{msg}</div>}
+        </>
+      )}
+    </SCard>
+  );
+}
+
+function STabAccount({ profile, setProfile, workspace, setWorkspace, workspaceId, onLogout, onOpenBilling, onExport }) {
   const [email,  setEmail]  = useState("");
   const [userId, setUserId] = useState(null);
   useEffect(() => {
@@ -9160,12 +9321,28 @@ function STabAccount({ profile, setProfile, workspace, setWorkspace, workspaceId
         </div>
       </SCard>
 
+      <SCard icon={<IcoBilling/>} title="Plan & billing">
+        <div className="s-row" style={{borderBottom:"none",paddingBottom:0}}>
+          <div><div className="s-row-label">{planName(workspace)}</div><div className="s-row-sub">Plans, usage and billing</div></div>
+          <button className="btn btn-o btn-sm" onClick={onOpenBilling}>View plan →</button>
+        </div>
+      </SCard>
+
+      <SCard icon={<IcoData/>} title="Your data">
+        <div className="s-row" style={{borderBottom:"none",paddingBottom:0}}>
+          <div><div className="s-row-label">Export your data anytime</div><div className="s-row-sub">Downloads a spreadsheet and a backup file</div></div>
+          <button className="btn btn-o btn-sm" onClick={onExport}>Export your data</button>
+        </div>
+      </SCard>
+
       <SCard icon={<IcoUser/>} title="Session">
         <div className="s-row" style={{borderBottom:"none",paddingBottom:0}}>
           <div><div className="s-row-label">Signed in as {workspace?.name}</div><div className="s-row-sub" style={{textTransform:"capitalize"}}>{workspace?.tier} plan</div></div>
           <button className="btn btn-o btn-sm" onClick={onLogout}>Sign out</button>
         </div>
       </SCard>
+
+      {workspace?.tier !== "internal" && <DeleteAccountCard onLogout={onLogout} />}
     </>
   );
 }
@@ -9359,7 +9536,7 @@ function STabPreferences({ as, setAS, weeklyGoal, setWeeklyGoal, monthlyGoal, se
   );
 }
 
-function STabStock({ as, setAS }) {
+function STabStock({ as, setAS, tier }) {
   return (
     <>
       <SCard icon={<IcoStock/>} title="Stock Thresholds">
@@ -9379,17 +9556,19 @@ function STabStock({ as, setAS }) {
         </div>
       </SCard>
 
-      <SCard icon={<IcoAnalytics/>} title="Velocity Tags" sub="NEW / slow mover badges on stock bundles">
-        <div className="s-row" style={{borderBottom:"none",paddingBottom:0}}>
-          <div><div className="s-row-label">Show velocity tags</div></div>
-          <SToggle on={as.velocityTags!==false} onChange={v=>setAS("velocityTags",v)} />
-        </div>
-      </SCard>
+      {hasPlan(tier, "plus") && (
+        <SCard icon={<IcoAnalytics/>} title="Velocity Tags" sub="NEW / slow mover badges on stock bundles">
+          <div className="s-row" style={{borderBottom:"none",paddingBottom:0}}>
+            <div><div className="s-row-label">Show velocity tags</div></div>
+            <SToggle on={as.velocityTags!==false} onChange={v=>setAS("velocityTags",v)} />
+          </div>
+        </SCard>
+      )}
     </>
   );
 }
 
-function STabListings({ as, setAS, customPlatforms, setListings, liveData, setLiveData, tier }) {
+function STabListings({ as, setAS, customPlatforms, setListings, liveData, setLiveData, tier, onUpgrade }) {
   const activePlats = as.activePlatforms || PLAT_FAMILY_BASES;
 
   // platformAccounts shape: { Vinted: ["Vinted 1","Vinted 2"], Depop: ["Depop"], ... }
@@ -9510,7 +9689,7 @@ function STabListings({ as, setAS, customPlatforms, setListings, liveData, setLi
       </SCard>
 
       {/* ── SALES PLATFORMS & ACCOUNTS ── */}
-      <SCard icon={<IcoPlat/>} title="Sales Platforms & Accounts" sub="Add named accounts under each platform to track multiple accounts separately — e.g. Vinted Main + Vinted 2">
+      <SCard proOnly tier={tier} onUpgrade={onUpgrade} icon={<IcoPlat/>} title="Sales Platforms & Accounts" sub="Add named accounts under each platform to track multiple accounts separately — e.g. Vinted Main + Vinted 2">
         <div style={{display:"flex",justifyContent:"flex-end",marginBottom:6}}>
           <button onClick={resetToDefaults}
             style={{fontSize:10,color:"var(--txd)",background:"none",border:"none",cursor:"pointer",textDecoration:"underline"}}>
@@ -9614,7 +9793,7 @@ function STabListings({ as, setAS, customPlatforms, setListings, liveData, setLi
       </SCard>
 
       {/* ── CROSS-LIST TRACKER ── */}
-      <SCard icon={<IcoData/>} title="Cross-List Tracker — Visible Platforms" sub="Controls which platforms appear in the Cross-List tab" proOnly tier={tier}>
+      <SCard icon={<IcoData/>} title="Cross-List Tracker — Visible Platforms" sub="Controls which platforms appear in the Cross-List tab" proOnly tier={tier} onUpgrade={onUpgrade}>
         <div style={{display:"flex",flexWrap:"wrap",gap:7}}>
           {activePlats.map(p => {
             const crossPlats = as.crossListPlats || activePlats;
@@ -9706,7 +9885,7 @@ function STabListings({ as, setAS, customPlatforms, setListings, liveData, setLi
       </SCard>
 
       {/* ── LISTING DRAFTER CONFIG (Pro) ── */}
-      <SCard icon={<IcoDrafter/>} title="Listing Drafter Config" sub="AI description personalisation" proOnly tier={tier}>
+      <SCard icon={<IcoDrafter/>} title="Listing Drafter Config" sub="AI description personalisation" proOnly tier={tier} onUpgrade={onUpgrade}>
         <div className="s-row">
           <div className="s-row-label">Tone</div>
           <select className="fsel" style={{width:110}} value={as.drafterTone||"casual"} onChange={e=>setAS("drafterTone",e.target.value)}>
@@ -9780,12 +9959,12 @@ function SettingsPage({
       </div>
 
       <div className="settings-content">
-        {sTab==="account"       && <STabAccount profile={profile} setProfile={setProfile} workspace={workspace} setWorkspace={setWorkspace} workspaceId={workspaceId} onLogout={onLogout} />}
+        {sTab==="account"       && <STabAccount profile={profile} setProfile={setProfile} workspace={workspace} setWorkspace={setWorkspace} workspaceId={workspaceId} onLogout={onLogout} onOpenBilling={()=>setSTab("billing")} onExport={handleExportData} />}
         {sTab==="notifications" && <STabNotifications as={as} setAS={setAS} />}
         {sTab==="preferences"   && <STabPreferences as={as} setAS={setAS} weeklyGoal={weeklyGoal} setWeeklyGoal={setWeeklyGoal} monthlyGoal={monthlyGoal} setMonthlyGoal={setMonthlyGoal} weeklyRevGoal={weeklyRevGoal} setWeeklyRevGoal={setWeeklyRevGoal} monthlyRevGoal={monthlyRevGoal} setMonthlyRevGoal={setMonthlyRevGoal} />}
-        {sTab==="stock"         && <STabStock as={as} setAS={setAS} />}
-        {sTab==="listings"      && <STabListings as={as} setAS={setAS} customPlatforms={customPlatforms} setListings={setListings} liveData={liveData} setLiveData={setLiveData} tier={tier} />}
-        {sTab==="billing"       && <STabBilling workspace={workspace} listingCount={listings?.length||0} onNavContact={()=>setSTab("contact")} />}
+        {sTab==="stock"         && <STabStock as={as} setAS={setAS} tier={tier} />}
+        {sTab==="listings"      && <STabListings as={as} setAS={setAS} customPlatforms={customPlatforms} setListings={setListings} liveData={liveData} setLiveData={setLiveData} tier={tier} onUpgrade={()=>setSTab("billing")} />}
+        {sTab==="billing"       && <STabBilling workspace={workspace} listingCount={countUnsold(listings||[])} onNavContact={()=>setSTab("contact")} />}
         {sTab==="data"          && <STabData listings={listings} stockData={stockData} setListings={setListings} setStockData={setStockData} handleExportData={handleExportData} as={as} workspaceId={workspaceId} onRestoreVersion={onRestoreVersion} hardSave={hardSave} />}
         {sTab==="contact"       && <STabContact profile={profile} workspace={workspace} workspaceId={workspaceId} />}
       </div>
@@ -9885,38 +10064,52 @@ function STabData({ listings, stockData, setListings, setStockData, handleExport
 }
 
 const TIER_PRICING = {
-  core: { name:"Core", price:7.99,  limit:1000 },
-  plus: { name:"Plus", price:12.99, limit:2500 },
-  pro:  { name:"Pro",  price:19.99, limit:5000 },
+  core: { name:"Core", price:7.99,  limit:500 },
+  plus: { name:"Plus", price:12.99, limit:1000 },
+  pro:  { name:"Pro",  price:17.99, limit:2000 },
 };
+const FOUNDING_PRICE = 7.99;
+const ALL_PLANS = ["core","plus","pro"];
 const TIER_FEATURES = [
-  { label:"Dashboard & Goals",                        tiers:["core","plus","pro"] },
-  { label:"Stock management",                         tiers:["core","plus","pro"] },
-  { label:"Listings management",                      tiers:["core","plus","pro"] },
-  { label:"Mark as Listed / Sold",                     tiers:["core","plus","pro"] },
-  { label:"Shipping tracker",                          tiers:["core","plus","pro"] },
-  { label:"Live Data (basic)",                         tiers:["core","plus","pro"] },
-  { label:"Pending payouts",         tiers:["pro"] },
-  { label:"Price Calculator",                          tiers:["core","plus","pro"] },
-  { label:"Version History",                           tiers:["core","plus","pro"] },
-  { label:"Velocity tags",                             tiers:["plus","pro"] },
-  { label:"Movement Tracker",                          tiers:["plus","pro"] },
-  { label:"Growth charts",                             tiers:["plus","pro"] },
-  { label:"Analytics & Restock Intelligence",          tiers:["pro"] },
-  { label:"Listing Drafter AI",                        tiers:["pro"] },
-  { label:"Cross-List Tracker",                        tiers:["pro"] },
-  { label:"Multi-platform accounts",                   tiers:["pro"] },
+  { label:"Dashboard & Goals",                        tiers:ALL_PLANS },
+  { label:"Stock & Listings, with Bulk Full Edit",    tiers:ALL_PLANS },
+  { label:"Mark as Listed / Sold",                    tiers:ALL_PLANS },
+  { label:"Shipping tracker & Returns",               tiers:ALL_PLANS },
+  { label:"Live Data & Price Calculator",             tiers:ALL_PLANS },
+  { label:"Slow Movers, History & Version History",   tiers:ALL_PLANS },
+  { label:"Listing Drafter AI",                       tiers:ALL_PLANS,
+    detail:{ core:"20 a month", plus:"50 a month", pro:"unlimited*" } },
+  { label:"Velocity tags & restock flag",             tiers:["plus","pro"] },
+  { label:"Movement Tracker",                         tiers:["plus","pro"] },
+  { label:"Growth charts",                            tiers:["plus","pro"] },
+  { label:"Cross-List Tracker",                       tiers:["pro"] },
+  { label:"Restock Intelligence & Platform Performance", tiers:["pro"] },
+  { label:"Drafter tone & style settings",            tiers:["pro"] },
+  { label:"Multiple accounts per platform",           tiers:["pro"] },
+  { label:"Export your data anytime, cancel anytime", tiers:ALL_PLANS },
 ];
+const isFounding = (ws) => !!ws?.founding && ws.tier === "pro";
+const planName = (ws) => {
+  if (!ws?.tier) return "";
+  if (ws.tier === "internal") return "Internal";
+  const info = TIER_PRICING[ws.tier];
+  return isFounding(ws) ? `Pro · £${FOUNDING_PRICE}, locked in` : `${info?.name || ws.tier} · £${info?.price}/month`;
+};
 // Placeholder until real Stripe Payment Links are created — swap in real URLs, then upgrade buttons
 // will open Stripe checkout instead of showing "Coming Soon".
-const STRIPE_LINKS = { plus: null, pro: null };
+const STRIPE_LINKS = { core: null, plus: null, pro: null };
 
 function STabBilling({ workspace, listingCount, onNavContact }) {
   const [comingSoon, setComingSoon] = useState(false);
   const tier = workspace?.tier || "core";
   const isInternal = tier === "internal";
-  const limit = isInternal ? Infinity : (TIER_PRICING[tier]?.limit ?? 1000);
+  // The workspace's own limit: some older accounts keep a higher one
+  const limit = isInternal ? Infinity : (workspace?.listing_limit ?? TIER_PRICING[tier]?.limit ?? 500);
   const pct = isInternal ? 0 : Math.min(100, Math.round((listingCount/limit)*100));
+  const founding = isFounding(workspace);
+  const freeUntil = workspace?.trial_ends_at && new Date(workspace.trial_ends_at) > new Date()
+    ? new Date(workspace.trial_ends_at).toLocaleDateString("en-GB", { day:"numeric", month:"long", year:"numeric" })
+    : null;
 
   const handleUpgradeClick = (targetTier) => {
     if (targetTier === tier) return;
@@ -9933,15 +10126,16 @@ function STabBilling({ workspace, listingCount, onNavContact }) {
       }}>
         <div style={{fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:".05em",opacity:.85,marginBottom:4}}>Current plan</div>
         <div style={{fontSize:20,fontWeight:800,marginBottom:2}}>
-          {isInternal ? "Internal" : TIER_PRICING[tier]?.name || tier}
-          {!isInternal && <span style={{fontSize:13,fontWeight:500,opacity:.85}}> · £{TIER_PRICING[tier]?.price}/month</span>}
+          {planName(workspace)}
         </div>
         <div style={{fontSize:12,opacity:.85,marginBottom:14}}>
-          {isInternal ? "Unlimited listings — internal workspace" : "Renewal date shown once billing is connected"}
+          {isInternal ? "Unlimited listings — internal workspace"
+            : freeUntil ? `Free Pro period until ${freeUntil}`
+            : "Renewal date shown once billing is connected"}
         </div>
         {!isInternal && (
           <>
-            <div style={{fontSize:11,opacity:.9,marginBottom:5}}>{listingCount} of {limit} listings used</div>
+            <div style={{fontSize:11,opacity:.9,marginBottom:5}}>{listingCount.toLocaleString()} of {limit.toLocaleString()} unsold listings used</div>
             <div style={{height:6,background:"rgba(255,255,255,.25)",borderRadius:3,overflow:"hidden"}}>
               <div style={{height:"100%",width:`${pct}%`,background:"#fff",borderRadius:3}}/>
             </div>
@@ -9959,13 +10153,13 @@ function STabBilling({ workspace, listingCount, onNavContact }) {
               )}
               <div style={{padding:"16px 18px"}}>
                 <div style={{fontSize:14,fontWeight:800,color:"var(--tx)"}}>{info.name}</div>
-                <div style={{fontSize:20,fontWeight:800,color:"var(--tx)",margin:"4px 0 2px"}}>£{info.price}<span style={{fontSize:11,fontWeight:500,color:"var(--txm)"}}>/mo</span></div>
-                <div style={{fontSize:11,color:"var(--txm)",marginBottom:12}}>{info.limit.toLocaleString()} listings</div>
+                <div style={{fontSize:20,fontWeight:800,color:"var(--tx)",margin:"4px 0 2px"}}>£{founding && key==="pro" ? FOUNDING_PRICE : info.price}<span style={{fontSize:11,fontWeight:500,color:"var(--txm)"}}>/mo{founding && key==="pro" ? ", locked in" : ""}</span></div>
+                <div style={{fontSize:11,color:"var(--txm)",marginBottom:12}}>{info.limit.toLocaleString()} unsold listings · sold history kept</div>
                 <div style={{marginBottom:14}}>
                   {TIER_FEATURES.map(f => (
                     <div key={f.label} style={{display:"flex",alignItems:"center",gap:6,padding:"3px 0",fontSize:11}}>
                       <span style={{color:f.tiers.includes(key)?"var(--gn)":"var(--txd)",fontWeight:700,width:12}}>{f.tiers.includes(key)?"✓":"✕"}</span>
-                      <span style={{color:f.tiers.includes(key)?"var(--tx)":"var(--txd)"}}>{f.label}</span>
+                      <span style={{color:f.tiers.includes(key)?"var(--tx)":"var(--txd)"}}>{f.label}{f.detail ? `: ${f.detail[key]}` : ""}</span>
                     </div>
                   ))}
                 </div>
@@ -9974,12 +10168,16 @@ function STabBilling({ workspace, listingCount, onNavContact }) {
                   disabled={isCurrent}
                   className={`btn btn-sm ${isCurrent?"btn-o":"btn-p"}`}
                   style={{width:"100%",justifyContent:"center"}}>
-                  {isCurrent ? "Current Plan" : (TIER_PRICING[tier]?.limit||0) > info.limit ? "Downgrade" : `Upgrade to ${info.name}`}
+                  {isCurrent ? "Current Plan" : PLAN_RANK[tier] > PLAN_RANK[key] ? "Downgrade" : `Upgrade to ${info.name}`}
                 </button>
               </div>
             </div>
           );
         })}
+      </div>
+
+      <div style={{fontSize:11,color:"var(--txd)",marginBottom:14}}>
+        *Fair use: up to 1,000 drafts a month.
       </div>
 
       <SCard icon={<IcoBilling/>} title="Payment History">
@@ -10723,7 +10921,7 @@ export default function App() {
       }
       const { data: ws, error: wsErr } = await supabase
         .from("workspaces")
-        .select("id, name, tier, listing_limit, is_active")
+        .select("*")
         .eq("id", prof.workspace_id)
         .single();
       if (cancelled) return;
@@ -11421,7 +11619,7 @@ export default function App() {
         const d = JSON.parse(ev.target.result);
         // Accept both the real export shape (top-level "stockData", matching
         // exportRawJSON below) and a bare "stock" key some import files use.
-        const importedStock = d.stockData || d.stock;
+        let importedStock = d.stockData || d.stock;
         // Imported listings marked sold often carry dayListed/daySold but not
         // the derived "days to sell" field (the app only computes that itself
         // when those dates are edited interactively) — fill it in here so
@@ -11433,6 +11631,15 @@ export default function App() {
           }
           return l;
         }) : null;
+        if (importedListings && listingLimit && countUnsold(importedListings) > listingLimit) {
+          alert(`That file has ${countUnsold(importedListings)} unsold listings and your plan allows ${listingLimit}. Nothing was imported.`);
+          return;
+        }
+        // Batches whose listings came in with the file are marked as imported
+        if (importedListings) {
+          const bundles = new Set(importedListings.map(l => l.bundleSku));
+          importedStock = (importedStock || stockData).map(s => bundles.has(s.bundleSku) ? { ...s, imported: true } : s);
+        }
         if (importedListings) setListingsRaw(importedListings);
         if (importedStock)    setStockDataRaw(importedStock);
         if (d.goals?.weekly)     setWeeklyGoal(d.goals.weekly);
@@ -11536,10 +11743,11 @@ export default function App() {
                 {items.map(item => (
                   <div key={item.id} style={{position:"relative"}}>
                     <NavItem
-                      label={item.label}
+                      label={item.id==="analytics" && !hasPlan(workspace.tier,"pro") ? "Slow Movers" : item.label}
                       icon={item.icon}
                       active={view===item.id}
                       onClick={() => navigate(item.id)}
+                      badge={VIEW_PLAN[item.id] && !hasPlan(workspace.tier, VIEW_PLAN[item.id]) ? "Plus" : null}
                     />
                     {item.id==="shipping" && toShipCount>0 && (
                       <span className="nav-dot" title={`${toShipCount} to ship`} style={{top:"50%",transform:"translateY(-50%)"}} />
@@ -11587,7 +11795,7 @@ export default function App() {
             <button className="menu-tog" onClick={()=>setSidebarOpen(o=>!o)} style={{flexShrink:0}}>
               {sidebarOpen && !isMobile ? "✕" : "☰"}
             </button>
-            <div className="page-title" style={{flexShrink:0}}>{TITLES[view]}</div>
+            <div className="page-title" style={{flexShrink:0}}>{view==="analytics" && !hasPlan(workspace.tier,"pro") ? "Slow Movers" : TITLES[view]}</div>
             <div className="tb-right" style={{display:"flex",alignItems:"center",gap:5,marginLeft:"auto",flexShrink:0}}>
               <span className="tb-date" style={{fontSize:11,color:"var(--txd)",whiteSpace:"nowrap"}}>{DATE_DISPLAY}</span>
               <button className="btn btn-o btn-sm" onClick={undo} disabled={histLen.past===0}
@@ -11641,18 +11849,18 @@ export default function App() {
 
           <div className="content">
             {view==="dashboard"   && <Dashboard listings={listings} stockData={stockData} weeklyGoal={weeklyGoal} setWeeklyGoal={setWeeklyGoal} monthlyGoal={monthlyGoal} setMonthlyGoal={setMonthlyGoal} weeklyRevGoal={weeklyRevGoal} setWeeklyRevGoal={setWeeklyRevGoal} monthlyRevGoal={monthlyRevGoal} setMonthlyRevGoal={setMonthlyRevGoal} liveData={liveData} tier={workspace.tier} listingLimit={listingLimit} onUpgrade={goToUpgrade} />}
-            {view==="stock"       && <StockTab stockData={stockData} setStockData={setStockData} listings={listings} setListings={setListings} liveData={liveData} hardSave={hardSave} />}
+            {view==="stock"       && <StockTab stockData={stockData} setStockData={setStockData} listings={listings} setListings={setListings} liveData={liveData} hardSave={hardSave} tier={workspace.tier} listingLimit={listingLimit} />}
             {view==="listings"    && <ListingsTab listings={listings} setListings={setListings} stockData={stockData} customPlatforms={customPlatforms} liveData={liveData} setLiveData={setLiveData} tier={workspace.tier} listingLimit={listingLimit} onUpgrade={goToUpgrade} hardSave={hardSave} />}
-            {view==="movement"    && <MovementTracker listings={listings} />}
-            {view==="listingdata" && <ListingDataTab listings={listings} liveData={liveData} />}
+            {view==="movement"    && (hasPlan(workspace.tier,"plus") ? <MovementTracker listings={listings} /> : <PlanLocked title="Movement Tracker" plan="plus" onUpgrade={goToUpgrade} />)}
+            {view==="listingdata" && <ListingDataTab listings={listings} liveData={liveData} tier={workspace.tier} onUpgrade={goToUpgrade} />}
             {view==="marklisted"  && <MarkAsListed listings={listings} setListings={setListings} customPlatforms={customPlatforms} liveData={liveData} />}
-            {view==="drafter"     && <ListingDrafter listings={listings} setListings={setListings} liveData={liveData} tier={workspace.tier} onOpenSettings={()=>setView("settings")} />}
+            {view==="drafter"     && <ListingDrafter listings={listings} setListings={setListings} liveData={liveData} tier={workspace.tier} onOpenSettings={()=>setView("settings")} onUpgrade={goToUpgrade} />}
             {view==="marksold"    && <MarkSoldPage listings={listings} setListings={setListings} customPlatforms={customPlatforms} liveData={liveData} />}
             {view==="shipping"    && <ShippingTab listings={listings} setListings={setListings} />}
             {view==="livedata"    && <LiveData listings={listings} stockData={stockData} liveData={liveData} setLiveData={setLiveData} customPlatforms={customPlatforms} />}
             {view==="calculator"  && <PriceCalculator listings={listings} />}
-            {view==="analytics"   && <Analytics listings={listings} stockData={stockData} customPlatforms={customPlatforms} liveData={liveData} />}
-            {view==="growth"      && <Growth listings={listings} stockData={stockData} />}
+            {view==="analytics"   && <Analytics listings={listings} stockData={stockData} customPlatforms={customPlatforms} liveData={liveData} tier={workspace.tier} />}
+            {view==="growth"      && (hasPlan(workspace.tier,"plus") ? <Growth listings={listings} stockData={stockData} /> : <PlanLocked title="Growth" plan="plus" onUpgrade={goToUpgrade} />)}
             {view==="history"     && <History listings={listings} stockData={stockData} liveData={liveData} />}
             {view==="settings"    && <SettingsPage liveData={liveData} setLiveData={setLiveData} customPlatforms={customPlatforms} setListings={setListings} profile={profile} setProfile={setProfile} workspace={workspace} setWorkspace={setWorkspace} onLogout={handleLogout} workspaceId={workspaceId} onRestoreVersion={(v)=>{ setListingsRaw(v.listings); setStockDataRaw(v.stockData); setView("dashboard"); }} listings={listings} stockData={stockData} setStockData={setStockData} handleExportData={handleExportData} weeklyGoal={weeklyGoal} setWeeklyGoal={setWeeklyGoal} monthlyGoal={monthlyGoal} setMonthlyGoal={setMonthlyGoal} weeklyRevGoal={weeklyRevGoal} setWeeklyRevGoal={setWeeklyRevGoal} monthlyRevGoal={monthlyRevGoal} setMonthlyRevGoal={setMonthlyRevGoal} initialTab={settingsInitialTab} listingLimit={listingLimit} hardSave={hardSave} />}
           </div>
