@@ -5611,9 +5611,12 @@ function ListingDrafter({ listings, setListings, liveData, tier, onOpenSettings,
   /* ── Size, measurements and SKU go underneath the written description.
      Added here rather than by the AI so the layout is always the same. ── */
   const finishDesc = (text, it) => {
-    const isWaist = /^[wW]\s*\d/.test(it.pitToPit || "");
+    // Bottoms keep their waist in pitToPit as "W32". If that is blank, fall back to a "W32"
+    // typed in the size field so the line is never left as "[pit to pit]".
+    const sizeWaist = !(it.pitToPit || "").trim() ? (String(it.size || "").match(/(?:^|[^a-z])w\s*(\d{2})(?!\d)/i) || [])[1] : "";
+    const isWaist = /^[wW]\s*\d/.test(it.pitToPit || "") || !!sizeWaist;
     const measLabel = isWaist ? "Waist" : "Pit to pit";
-    const measValue = isWaist ? it.pitToPit.replace(/^[wW]\s*/,"").trim() : it.pitToPit;
+    const measValue = sizeWaist ? sizeWaist : isWaist ? it.pitToPit.replace(/^[wW]\s*/,"").trim() : it.pitToPit;
     const body = text.split(/\r?\n/)
       .filter(line => line.trim() !== it.sku && !/^\W*(sku|size|length|pit to pit|waist)\s*:/i.test(line))
       .join("\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -5633,16 +5636,26 @@ function ListingDrafter({ listings, setListings, liveData, tier, onOpenSettings,
     const allNotes = [extra, it.notes, it.desc].filter(Boolean).join(" | ") || "";
 
     // Extract colour mentions from description to help Claude override the tag
+    // Whole words only, so "embroidered" or "tapered" never count as "red".
     const colourKeywords = ["black","white","navy","blue","grey","gray","brown","green","red",
       "yellow","orange","purple","pink","cream","beige","tan","olive","burgundy","khaki",
-      "dark blue","light blue","dark green","washed","denim","faded","bleached","tie-dye",
-      "multicolour","multi","stripe","striped","check","plaid","camo","floral"];
-    const foundColours = allNotes
-      ? colourKeywords.filter(c => allNotes.toLowerCase().includes(c))
-      : [];
-    const colourFromDesc = foundColours.length > 0
+      "dark blue","light blue","dark green"];
+    // Wash / pattern words describe the garment but are not its colour, so they
+    // are passed on as extra detail and never replace the colour.
+    const detailKeywords = ["washed","faded","bleached","denim","tie-dye","multicolour","multi",
+      "stripe","striped","checked","checkered","chequered","plaid","camo","floral"];
+    const notesLower = allNotes.toLowerCase();
+    const hasWord = (w) => new RegExp("(^|[^a-z])" + w.replace(/[-\s]/g, "[-\\s]") + "(?![a-z])").test(notesLower);
+    const foundAll = notesLower ? colourKeywords.filter(hasWord) : [];
+    // "dark blue" already covers "blue", so drop the shorter one
+    const foundColours = foundAll.filter(c => !foundAll.some(o => o !== c && o.split(" ").includes(c)));
+    const foundDetails = notesLower ? detailKeywords.filter(hasWord) : [];
+    const colourFromDesc = (foundColours.length > 0
       ? `EXACT colour to use: "${foundColours.join(" and ")}" — write ALL of these in the title and description`
-      : `EXACT colour to use: "${it.colour}" — write this IN FULL in the title, e.g. "Nike ${it.colour} Hoodie"`;
+      : `EXACT colour to use: "${it.colour}" — write this IN FULL in the title, e.g. "Nike ${it.colour} Hoodie"`)
+      + (foundDetails.length > 0
+        ? `\nThe notes also mention: ${foundDetails.join(", ")} — describe this in the description, but it is NOT the colour, so keep it out of the colour in the title`
+        : "");
 
     // Also check if item.colour itself contains multiple colours
     const colourNote = (it.colour||"").toLowerCase().includes(" and ") || (it.colour||"").toLowerCase().includes("/")
