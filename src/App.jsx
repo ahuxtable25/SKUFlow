@@ -10346,6 +10346,8 @@ function FieldLabel({ children }) {
   );
 }
 
+const HEARD_FROM_OPTIONS = ["TikTok","Instagram","YouTube","Facebook","Reddit","Google search","Friend or word of mouth","Depop","Vinted","eBay","Other"];
+
 function LoginScreen({ onLoggedIn }) {
   const [mode, setMode] = useState("signin"); // "signin" | "signup"
 
@@ -10353,6 +10355,8 @@ function LoginScreen({ onLoggedIn }) {
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [wsName,   setWsName]   = useState("");
+  const [heardFrom,  setHeardFrom]  = useState("");
+  const [heardOther, setHeardOther] = useState("");
 
   const [loading,      setLoading]      = useState(false);
   const [error,        setError]        = useState("");
@@ -10401,6 +10405,9 @@ function LoginScreen({ onLoggedIn }) {
     try {
       localStorage.setItem("sf_pending_signup", JSON.stringify({
         workspaceName: wsName.trim(), fullName: fullName.trim(),
+        heardFrom: heardFrom === "Other" && heardOther.trim()
+          ? `Other: ${heardOther.trim().slice(0, 120)}`
+          : heardFrom,
       }));
     } catch (_) {}
     setLoading(false);
@@ -10477,6 +10484,19 @@ function LoginScreen({ onLoggedIn }) {
                 value={wsName} onChange={e => setWsName(e.target.value)}
                 placeholder="Jane's Vintage Co" style={loginInputStyle}
               />
+            </div>
+            <div style={{marginBottom:14}}>
+              <FieldLabel>Where did you hear about us? <span style={{textTransform:"none", letterSpacing:0, fontWeight:500}}>(optional)</span></FieldLabel>
+              <select className="fsel" value={heardFrom} onChange={e => setHeardFrom(e.target.value)}
+                style={{...loginInputStyle, width:"100%"}}>
+                <option value="">Choose one…</option>
+                {HEARD_FROM_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+              </select>
+              {heardFrom === "Other" && (
+                <input className="finp" type="text" maxLength={120} value={heardOther}
+                  onChange={e => setHeardOther(e.target.value)} placeholder="Tell us where"
+                  style={{...loginInputStyle, marginTop:8}} />
+              )}
             </div>
           </>
         )}
@@ -10907,10 +10927,13 @@ export default function App() {
         let pending = null;
         try { pending = JSON.parse(localStorage.getItem("sf_pending_signup") || "null"); } catch (_) {}
         if (pending) {
-          const { error: rpcErr } = await supabase.rpc("create_workspace_and_profile", {
-            p_workspace_name: pending.workspaceName,
-            p_full_name: pending.fullName,
-          });
+          const baseArgs = { p_workspace_name: pending.workspaceName, p_full_name: pending.fullName };
+          let { error: rpcErr } = await supabase.rpc("create_workspace_and_profile",
+            pending.heardFrom ? { ...baseArgs, p_heard_from: pending.heardFrom } : baseArgs);
+          // If the database does not know the new argument yet, set up without it
+          if (rpcErr && pending.heardFrom && /p_heard_from|schema cache|could not find/i.test(rpcErr.message || "")) {
+            ({ error: rpcErr } = await supabase.rpc("create_workspace_and_profile", baseArgs));
+          }
           if (cancelled) return;
           if (rpcErr) {
             setAuthError(`Workspace setup failed: ${rpcErr.message}`);
