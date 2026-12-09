@@ -12,7 +12,10 @@
 //
 // No CORS headers are sent, so only pages on this site can call it from a browser.
 
-const MODEL = 'claude-sonnet-5-5';
+const MODEL = 'claude-haiku-5-5';   // switched from claude-sonnet-5-5 after the 10-item blind test (5-5)
+// Haiku rejects 'between_tools'; it accepts thinking switched off. To go back to Sonnet, set
+// MODEL to 'claude-sonnet-5-5' and THINKING to { type: 'between_tools' }.
+const THINKING = { type: 'disabled' };
 const META_MAX_TOKENS = 1000;
 const DESC_MAX_TOKENS = 400;
 const MAX_PROMPT_CHARS = 8000;
@@ -77,7 +80,7 @@ export default async function handler(req, res) {
         headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
         body: JSON.stringify({
           model: MODEL,
-          thinking: { type: 'between_tools' },
+          thinking: THINKING,
           max_tokens: maxTokens,
           messages: [{ role: 'user', content: prompt }],
         }),
